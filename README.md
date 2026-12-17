@@ -31,3 +31,8 @@ dev/              舊版單檔備份（index.single-backup.html）、測試
 2. 檔案裡把畫面函式掛到 `CLINICAL_VIEWS.handover = function(box){ box.innerHTML = ... }`。
 3. 在 index.html 的 `clinical.js` 後面加一行 `<script src="modules/clinical-handover.js?v=1"></script>`。
 4. 資料 key 用 `ward_handover_*` 這類前綴，一律用 `lsSet` 寫入，自動同步 Firebase。
+
+## 臨床區・交班單（modules/clinical-handover.js / .css）
+- 手機優先全螢幕；個人資料依使用者分開、存雲端：`ward_ho_u_<編碼後名字>`（每人多份交班單紀錄、個人片語、白點位置；手機與電腦都讀得到）。本機只記「這個裝置目前是誰」`local_ho_user`。公版片語 `ward_ho_phrases` 在「系統管理」維護、會同步 Firebase。
+- 資料綁病人 `id`（轉床跟著人；原床位換新病人需手動「加入」，不繼承舊筆記）。
+- 所有 class 以 `ho-` 開頭，不影響其他畫面。

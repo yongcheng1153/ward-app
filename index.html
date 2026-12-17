@@ -4,9 +4,28 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>A1病房管理系統</title>
+<script>
+/* 檔案載入自我檢查：任何本機 script/css 載入失敗（404、少傳資料夾），頁面頂端會顯示紅色提示 */
+window.__loadFails=[];
+window.__loadFail=function(u){
+  try{u=String(u);var base=location.href.replace(/[^\/]*$/,'');if(u.indexOf(base)===0)u=u.slice(base.length);u=u.replace(/\?.*$/,'');}catch(e){}
+  window.__loadFails.push(u);window.__showLoadFails&&window.__showLoadFails();
+};
+window.__showLoadFails=function(){
+  if(!document.body||!window.__loadFails.length)return;
+  var b=document.getElementById('__loadFailBanner');
+  if(!b){b=document.createElement('div');b.id='__loadFailBanner';
+    b.style.cssText='position:fixed;top:0;left:0;right:0;z-index:99999;background:#dc2626;color:#fff;padding:12px 16px;font:14px/1.6 sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.3);';
+    document.body.appendChild(b);}
+  b.innerHTML='⚠️ 系統檔案載入失敗，所以按鈕沒有反應。<br>缺少：'+window.__loadFails.join('、')
+    +'<br>請確認 GitHub 上有 <b>core、modules、vendor</b> 三個資料夾與 <b>style.css</b> 且內容完整，再按 Ctrl+Shift+R 重新整理。';
+};
+document.addEventListener('DOMContentLoaded',function(){window.__showLoadFails();});
+</script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<link rel="stylesheet" href="style.css?v=1">
-<script src="vendor/docx.iife.js?v=1"></script>
+<link rel="stylesheet" href="style.css?v=4" onerror="__loadFail(this.src||this.href)">
+<link rel="stylesheet" href="modules/clinical-handover.css?v=4" onerror="__loadFail(this.src||this.href)">
+<script src="vendor/docx.iife.js?v=4" onerror="__loadFail(this.src||this.href)"></script>
 <!-- Firebase SDK (module) -->
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
@@ -359,6 +378,24 @@ authReady.then(()=>pullAll()).then(()=>{
   <div id="module-admin" style="display:none;padding:20px;">
     <div style="max-width:900px;margin:0 auto;">
       <div style="font-size:16px;font-weight:700;color:#0e7490;margin-bottom:16px;">⚙️ 系統管理</div>
+
+      <!-- 交班單公版片語 -->
+      <div style="border:2px solid #bbf7d0;border-radius:12px;padding:16px;margin-bottom:14px;background:#f0fdf4;">
+        <div style="display:flex;align-items:center;justify-content:space-between;cursor:pointer;user-select:none;" onclick="toggleHoPhrases()">
+          <div style="font-size:15px;font-weight:700;color:#15803d;">📝 交班單公版片語</div>
+          <span id="hoPhraseArrow" style="color:#15803d;font-size:18px;">▸</span>
+        </div>
+        <div id="hoPhraseBody" style="display:none;margin-top:14px;"></div>
+      </div>
+
+      <!-- 交班單使用者 -->
+      <div style="border:2px solid #bbf7d0;border-radius:12px;padding:16px;margin-bottom:14px;background:#f0fdf4;">
+        <div style="display:flex;align-items:center;justify-content:space-between;cursor:pointer;user-select:none;" onclick="toggleHoUsers()">
+          <div style="font-size:15px;font-weight:700;color:#15803d;">👤 交班單使用者</div>
+          <span id="hoUserArrow" style="color:#15803d;font-size:18px;">▸</span>
+        </div>
+        <div id="hoUserBody" style="display:none;margin-top:14px;"></div>
+      </div>
 
       <!-- 清單管理 折疊區塊 -->
       <div style="border:2px solid #bae6fd;border-radius:12px;padding:16px;margin-bottom:14px;background:#f0f9ff;">
@@ -771,31 +808,32 @@ authReady.then(()=>pullAll()).then(()=>{
   </div>
 </div>
 
-<script src="modules/nurse-list.js?v=1"></script>
-<script src="core/storage.js?v=1"></script>
-<script src="core/login.js?v=1"></script>
-<script src="modules/morning.js?v=1"></script>
-<script src="modules/home.js?v=1"></script>
-<script src="core/sync-status.js?v=1"></script>
-<script src="modules/admin-ui.js?v=1"></script>
-<script src="modules/a-table.js?v=1"></script>
-<script src="modules/a-detail.js?v=1"></script>
-<script src="modules/a-popup.js?v=1"></script>
-<script src="modules/admin.js?v=1"></script>
-<script src="modules/backup.js?v=1"></script>
-<script src="modules/report-check.js?v=1"></script>
-<script src="modules/stat-list.js?v=1"></script>
-<script src="modules/b-core.js?v=1"></script>
-<script src="modules/b-popups.js?v=1"></script>
-<script src="modules/b-stats-transfer.js?v=1"></script>
-<script src="modules/b-log.js?v=1"></script>
-<script src="modules/audit-report.js?v=1"></script>
-<script src="modules/stats-home.js?v=1"></script>
-<script src="modules/restraint-report.js?v=1"></script>
-<script src="modules/pslot.js?v=1"></script>
-<script src="modules/wound-report.js?v=1"></script>
-<script src="modules/nodc-report.js?v=1"></script>
-<script src="modules/clinical.js?v=1"></script>
+<script src="modules/nurse-list.js?v=4" onerror="__loadFail(this.src||this.href)"></script>
+<script src="core/storage.js?v=4" onerror="__loadFail(this.src||this.href)"></script>
+<script src="core/login.js?v=4" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/morning.js?v=4" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/home.js?v=4" onerror="__loadFail(this.src||this.href)"></script>
+<script src="core/sync-status.js?v=4" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/admin-ui.js?v=4" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/a-table.js?v=4" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/a-detail.js?v=4" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/a-popup.js?v=4" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/admin.js?v=4" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/backup.js?v=4" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/report-check.js?v=4" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/stat-list.js?v=4" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/b-core.js?v=4" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/b-popups.js?v=4" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/b-stats-transfer.js?v=4" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/b-log.js?v=4" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/audit-report.js?v=4" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/stats-home.js?v=4" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/restraint-report.js?v=4" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/pslot.js?v=4" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/wound-report.js?v=4" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/nodc-report.js?v=4" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/clinical.js?v=4" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/clinical-handover.js?v=4" onerror="__loadFail(this.src||this.href)"></script>
 
 
 </div><!-- end module-form -->
@@ -859,8 +897,8 @@ authReady.then(()=>pullAll()).then(()=>{
   <!-- ── 臨床區（交班單／紀錄快速生成／計價單）── -->
   <div id="module-clinical" style="display:none;">
     <div id="clinical-home" style="padding:24px 20px;">
-      <div style="font-size:16px;font-weight:700;color:#0e7490;margin-bottom:20px;">🩺 臨床區</div>
-      <div id="clinical-cards" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:16px;max-width:900px;"></div>
+      <div style="font-size:16px;font-weight:700;color:#0e7490;margin-bottom:20px;text-align:center;">🩺 臨床區</div>
+      <div id="clinical-cards" style="display:flex;flex-wrap:wrap;justify-content:center;gap:16px;max-width:900px;margin:0 auto;"></div>
     </div>
     <div id="clinical-detail" style="display:none;">
       <div style="padding:12px 16px;border-bottom:1px solid var(--border);background:#fff;display:flex;align-items:center;gap:12px;position:sticky;top:56px;z-index:89;">
@@ -874,5 +912,13 @@ authReady.then(()=>pullAll()).then(()=>{
 </div><!-- end #app -->
 
 <iframe id="printFrame" style="display:none;width:0;height:0;border:none;" title="列印"></iframe>
+<script>
+/* 全部載入後再檢查一次：核心函式不存在代表有檔案沒載入成功 */
+(function(){
+  var need=['doLogin','ls','lsSet','showModule','renderA'];
+  var miss=need.filter(function(n){return typeof window[n]!=='function';});
+  if(miss.length)window.__loadFail('（核心函式缺少：'+miss.join(', ')+'）');
+})();
+</script>
 </body>
 </html>
