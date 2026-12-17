@@ -1,5 +1,5 @@
 /* core/storage.js — 儲存層：ls / lsSet / lsRemove（寫入 localStorage 並同步 Firebase）
-   （由單檔版 index.html 原樣拆出，內容未更動；載入順序見 index.html） */
+   （由單檔版 index.html 拆出；唯一改動：key 以 local_ 開頭者只存本機、不上雲） */
 /* ── STORAGE ── */
 function getAdminPass(){return ls(KEY_ADMIN_PASS)||'ward@A1admin';}
 function ls(k){
@@ -13,14 +13,17 @@ function lsSet(k,v){
     if(typeof _backupMem!=='undefined'&&_backupMem)_backupMem[k]=String(v);
     return;
   }
-  localStorage.setItem(k,v);if(window._fbSet)window._fbSet(k,v);
+  localStorage.setItem(k,v);
+  // key 以 local_ 開頭＝本機專用（例如交班單筆記），不上傳 Firebase
+  if(window._fbSet&&String(k).indexOf('local_')!==0)window._fbSet(k,v);
 }
 function lsRemove(k){
   if(typeof _backupModeActive!=='undefined'&&_backupModeActive){
     if(typeof _backupMem!=='undefined'&&_backupMem)_backupMem[k]=null;
     return;
   }
-  localStorage.removeItem(k);if(window._fbRemove)window._fbRemove(k);
+  localStorage.removeItem(k);
+  if(window._fbRemove&&String(k).indexOf('local_')!==0)window._fbRemove(k);
 }
 
 // Firebase 同步後自動重新渲染

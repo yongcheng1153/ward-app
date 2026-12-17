@@ -1,5 +1,5 @@
 /* core/login.js — 登入、初始化、分頁切換
-   （由單檔版 index.html 原樣拆出，內容未更動；載入順序見 index.html） */
+   （由單檔版 index.html 拆出；doLogin 加了 4 秒逾時保護） */
 /* ── LOGIN ── */
 function showForgotPass(){
   var fa=document.getElementById('forgotArea');
@@ -41,9 +41,12 @@ function doLogin(){
     }
   }
 
-  // 優先從 Firebase 即時取得最新密碼
+  // 優先從 Firebase 即時取得最新密碼；4 秒內沒回應就改用本機密碼，避免按了沒反應
   if(window._fbGet){
+    var _done=false;
+    var _t=setTimeout(function(){if(_done)return;_done=true;verify(ls(KEY_PASS));},4000);
     window._fbGet(KEY_PASS, function(val){
+      if(_done)return;_done=true;clearTimeout(_t);
       if(val) lsSet(KEY_PASS, val);
       verify(val||ls(KEY_PASS));
     });
