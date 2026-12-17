@@ -22,7 +22,7 @@ function showClinicalHome(){
   var grid=document.getElementById('clinical-cards');
   if(!grid)return;
   grid.innerHTML=CLINICAL_ITEMS.map(function(it){
-    return '<div onclick="showClinicalDetail(\''+it.key+'\')" style="background:#fff;border:2px solid var(--border);border-radius:14px;padding:28px 16px;text-align:center;cursor:pointer;transition:box-shadow .2s,border-color .2s;" '
+    return '<div onclick="showClinicalDetail(\''+it.key+'\')" style="background:#fff;border:2px solid var(--border);border-radius:14px;padding:28px 16px;width:180px;text-align:center;cursor:pointer;transition:box-shadow .2s,border-color .2s;" '
       +'onmouseover="this.style.boxShadow=\'0 6px 20px rgba(14,116,144,.15)\';this.style.borderColor=\'#0e7490\'" onmouseout="this.style.boxShadow=\'\';this.style.borderColor=\'var(--border)\'">'
       +'<div style="font-size:36px;margin-bottom:10px;">'+it.icon+'</div>'
       +'<div style="font-size:15px;font-weight:700;color:#0e7490;">'+it.title+'</div>'
