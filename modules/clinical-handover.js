@@ -1,19 +1,19 @@
 /* modules/clinical-handover.js — 臨床區：交班單（手機優先、全螢幕）
    設計重點：
-   1. 資料綁「病人 id」，不綁床號：轉床會跟著人；原床位換新病人不會繼承舊筆記。
+   1. 與 A 組完全斷開：床號就代表病人。護理師每班自己選負責的床號，看護（選「設定」裡的看護清單）、GCS、氧氣、約束、筆記都自己填。
    2. 每位使用者的資料存雲端（ward_ho_u_<名字>，手機與電腦同步）；本機只記這個裝置目前是誰。
-   3. 基本資料（床號、姓名、主治醫師、看護、約束）讀 A 組；GCS、氧氣、約束(可覆蓋) 由護理師自行填。
-   4. 手風琴兩區：基本資料（預設展開）、筆記（預設收合）。
-   5. 快捷片語：可拖動浮動圓點，兩層選單，插入游標處。 */
+   3. 重新選床號後，原本有資料但不在新名單裡的病人，會放到「對不上床位的病人」，可指定新床號或刪除。
+   4. 「更換床號」：把這位病人的整份資料搬到另一張床。
+   5. 手風琴兩區：基本資料（預設展開）、筆記（預設收合）。
+   6. 快捷片語：可拖動浮動圓點，兩層選單，插入游標處。 */
 
 var HO_U_PREFIX='ward_ho_u_';        // 雲端（同步 Firebase）：每位使用者一個 key＝{name,cur,sheets:[{id,title,ts,roster,data,dismiss}],phrases,hidePublic,fab}
 var HO_CUR_USER='local_ho_user';     // 本機：這個裝置目前是誰（不同裝置可各自登入同一個人）
 var HO_PUB_KEY='ward_ho_phrases';    // 公版片語（設定頁維護，會同步 Firebase）
 var HO={
   root:null,cur:null,drawer:false,picker:false,paint:false,dragging:false,dragMode:null,lastDrag:null,
-  open:{basic:true,notes:false},
+  open:{basic:true,mon:false,notes:false},
   m:null,            // 目前開啟的設定視窗 {type, s:{...}}
-  vform:null,        // 生命徵象輸入 {type:'wt'|'bg'|'io', io:'I'|'O'}
   menu:null,         // 快捷片語選單 {level:0|1, g:index, q:''}
   edit:false,        // 片語編輯器是否開啟
   editOpen:null,
@@ -28,36 +28,22 @@ function hoNow(){var d=new Date();return String(d.getHours()).padStart(2,'0')+':
 function hoId(){return 'v'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);}
 function hoNatCmp(a,b){return String(a||'').localeCompare(String(b||''),undefined,{numeric:true,sensitivity:'base'});}
 
-/* ───────── 病人資料（讀 A 組） ───────── */
-function hoRefreshPatients(){
-  // 其他裝置同步下來的資料只會先寫進 localStorage，這裡重新讀一次，確保床位是最新的
-  try{var s=ls(KEY_PATIENTS);if(s)patients=JSON.parse(s);}catch(e){}
+/* ───────── 固定床位 ───────── */
+// 床號寫法統一換成固定床位 id（B_BEDS 的 id，例如 A103-1）；對不上回傳 ''
+function hoBedKey(str){
+  var t=String(str||'').trim().toUpperCase().replace(/\s+/g,'');
+  var m=t.match(/A?(\d{3})(?:-(\d+))?/);
+  if(!m)return '';
+  var room=parseInt(m[1],10);
+  if(room===101||room===102)return 'A'+room;
+  var id='A'+room+'-'+(m[2]!=null?parseInt(m[2],10):0);
+  return B_BEDS.some(function(b){return b.id===id;})?id:'';
 }
-function hoPatient(id){return patients.find(function(p){return String(p.id).trim()===String(id).trim();})||null;}
-function hoInHouse(){return patients.filter(function(p){return !p.discharge;}).slice().sort(function(a,b){return hoNatCmp(a.bed,b.bed);});}
-function hoDoctorName(p){var d=p.doctor||'';if(!d||d==='未分科')return '';var i=d.indexOf('-');return i>=0?d.slice(i+1):d;}
-function hoCaregivers(p){
-  var names=[];
-  try{
-    getNurseListData().forEach(function(r){
-      if(String(r.patientId).trim()!==String(p.id).trim())return;
-      if(r.endDate&&String(r.endDate).trim())return;
-      var n=(r.nurseName||'').trim();if(n&&names.indexOf(n)<0)names.push(n);
-    });
-  }catch(e){}
-  if(names.length)return names.join('、');
-  if(!p.nurse)return '';
-  return p.nurse==='外傭'?(p.nurseExtraName||'外傭'):p.nurse;
-}
-function hoARest(p){
-  if(!p||!p.rest)return '';
-  var d=(p.details&&p.details.rest)||{};
-  var act=(d.restBlocks||[]).filter(function(b){return !(b.endTime&&String(b.endTime).trim());});
-  if(!act.length)return '';
-  return act.map(function(b){
-    var m=(b.methods||[]).join('、');
-    return (m||'約束')+(b.reason?'（'+b.reason+'）':'');
-  }).join('；');
+function hoBedIdx(id){var i=B_BEDS.findIndex(function(b){return b.id===id;});return i<0?999:i;}
+var HO_ORPH='o:';   // 「對不上床位的病人」的代號：o:xxxx
+function hoIsOrphan(pid){return String(pid).indexOf(HO_ORPH)===0;}
+function hoHasContent(d){
+  return !!(d&&((d.nurse&&d.nurse.trim())||(d.note&&d.note.trim())||d.gcs||d.o2||d.rest));
 }
 
 /* ───────── 使用者與交班單（依使用者分開，存雲端：手機、電腦都看得到） ───────── */
@@ -102,45 +88,62 @@ function hoRoster(){return hoSheet().roster||[];}
 function hoSaveRoster(r){hoSheet(function(x,u,sh){sh.roster=r;});}
 function hoInRoster(pid){return hoRoster().some(function(e){return String(e.pid)===String(pid);});}
 function hoEntry(pid){return hoRoster().find(function(e){return String(e.pid)===String(pid);})||null;}
-function hoStatus(e){
-  var p=hoPatient(e.pid);
-  if(!p)return {k:'missing',label:'已不在名單',p:null};
-  if(p.discharge)return {k:'dc',label:'已出院',p:p};
-  if(e.seen&&p.bed!==e.seen)return {k:'moved',label:'由 '+e.seen+' 轉入',p:p};
-  return {k:'ok',label:'',p:p};
+function hoStatus(e){return hoIsOrphan(e.pid)?{k:'orphan',label:'對不上床位'}:{k:'ok',label:''};}
+function hoSortedRoster(){
+  var ro=hoRoster();
+  var beds=ro.filter(function(e){return !hoIsOrphan(e.pid);}).sort(function(a,b){return hoBedIdx(a.pid)-hoBedIdx(b.pid)||hoNatCmp(a.pid,b.pid);});
+  return beds.concat(ro.filter(function(e){return hoIsOrphan(e.pid);}));
 }
-function hoBedOf(e){var p=hoPatient(e.pid);return p?p.bed:(e.bed||'');}
-function hoSortedRoster(){return hoRoster().slice().sort(function(a,b){return hoNatCmp(hoBedOf(a),hoBedOf(b));});}
-function hoAddPatient(pid){
-  var p=hoPatient(pid);if(!p)return;
+function hoLabelOf(e){return hoIsOrphan(e.pid)?('舊 '+(e.from||'—')):e.pid;}
+function hoAddBed(bed){
   var r=hoRoster();
-  if(r.some(function(e){return String(e.pid)===String(p.id);}))return;
-  r.push({pid:String(p.id),bed:p.bed,seen:p.bed,name:p.name});
-  hoSaveRoster(r);
+  if(r.some(function(x){return String(x.pid)===String(bed);}))return;
+  r.push({pid:bed});hoSaveRoster(r);
 }
-function hoRemovePatient(pid){
-  hoSaveRoster(hoRoster().filter(function(e){return String(e.pid)!==String(pid);}));
-  // 資料保留一段時間不處理；「新班次」時會一併清除
-}
-// 原床位換了新病人：提示是否加入（不會自動加入，也不會繼承舊資料）
-function hoNewcomers(){
-  var ro=hoRoster(),ids={},out=[],seen={};
-  ro.forEach(function(e){ids[String(e.pid)]=1;});
-  var dis=hoSheet().dismiss||{};
-  ro.forEach(function(e){
-    var p=hoPatient(e.pid);
-    var gone=!p||p.discharge||p.bed!==e.bed;
-    if(!gone)return;
-    var q=patients.find(function(x){return !x.discharge&&x.bed===e.bed&&!ids[String(x.id)];});
-    if(!q||seen[q.id]||dis[String(q.id)])return;
-    seen[q.id]=1;out.push({q:q,from:e});
+function hoRemoveEntry(pid){hoSaveRoster(hoRoster().filter(function(e){return String(e.pid)!==String(pid);}));}
+// 重新選完床號後：有資料但不在名單裡的床 → 歸入「對不上床位的病人」；沒資料的直接清掉
+function hoSweepOrphans(){
+  var moved=0;
+  hoSheet(function(x,u,sh){
+    var inR={};(sh.roster||[]).forEach(function(e){inR[String(e.pid)]=1;});
+    if(!sh.data)sh.data={};
+    Object.keys(sh.data).forEach(function(k){
+      if(hoIsOrphan(k)||inR[k])return;
+      var d=sh.data[k];
+      if(hoHasContent(d)){
+        var oid=HO_ORPH+hoId();
+        sh.data[oid]=d;sh.roster.push({pid:oid,from:k});moved++;
+      }
+      delete sh.data[k];
+    });
   });
-  return out;
+  return moved;
+}
+// 舊版（綁 A 組病人 id）留下的名單，轉成以床號為準
+function hoMigrate(){
+  hoMigrateVitals();
+  var ro=hoRoster();
+  var old=ro.filter(function(e){return !hoIsOrphan(e.pid)&&!B_BEDS.some(function(b){return b.id===e.pid;});});
+  if(!old.length)return;
+  hoSheet(function(x,u,sh){
+    if(!sh.data)sh.data={};
+    var out=[];
+    (sh.roster||[]).forEach(function(e){
+      var pid=String(e.pid);
+      if(hoIsOrphan(pid)||B_BEDS.some(function(b){return b.id===pid;})){out.push(e);return;}
+      var bed=hoBedKey(e.bed||(pid.indexOf('bed:')===0?pid.slice(4):''));
+      var d=sh.data[pid]||{};
+      delete sh.data[pid];
+      if(bed&&!out.some(function(z){return z.pid===bed;})&&!sh.data[bed]){sh.data[bed]=d;out.push({pid:bed});}
+      else if(hoHasContent(d)){var oid=HO_ORPH+hoId();sh.data[oid]=d;out.push({pid:oid,from:e.bed||pid});}
+    });
+    sh.roster=out;
+  });
 }
 
-/* ───────── 交班資料（綁病人 id） ───────── */
+/* ───────── 交班資料（綁床號；對不上床位的用 o:代號） ───────── */
 function hoAllData(){return hoSheet().data||{};}
-function hoD(pid){var a=hoAllData();return a[String(pid)]||{note:'',gcs:null,o2:null,rest:null,vitals:[]};}
+function hoD(pid){var a=hoAllData();return a[String(pid)]||{nurse:'',note:'',gcs:null,o2:null,rest:null};}
 function hoSaveD(pid,d){hoSheet(function(x,u,sh){if(!sh.data)sh.data={};sh.data[String(pid)]=d;});}
 function hoPatch(pid,patch){var d=hoD(pid);Object.keys(patch).forEach(function(k){d[k]=patch[k];});hoSaveD(pid,d);}
 
@@ -157,6 +160,11 @@ function hoO2Sum(o){
 function hoRestSum(r){
   if(!r)return '';
   if(r.none)return '無約束';
+  if(r.methods){ // 選項與 A 組約束細項相同：約束方式可複選、預防原因單選
+    var mt=r.methods.join('、');
+    if(!mt&&!r.reason)return '';
+    return (mt||'約束')+(r.reason?'（'+r.reason+'）':'');
+  }
   var limbs=(r.limbs||[]).slice(),tools=r.tools||[],reasons=r.reasons||[];
   if(!limbs.length&&!tools.length&&!reasons.length)return '';
   var has=function(x){return limbs.indexOf(x)>=0;};
@@ -169,13 +177,7 @@ function hoRestSum(r){
   return (limbs.join('')+tools.join('')+' '+(reasons.length?'預防'+reasons.join(''):'')).trim();
 }
 function hoGcsSum(g){return g?('E'+(g.e||'_')+'V'+(g.v||'_')+'M'+(g.m||'_')):'E_V_M_';}
-function hoRestShow(p,d){ // 約束顯示：手動設定優先，否則帶入 A 組
-  var man=hoRestSum(d.rest);
-  if(d.rest&&man)return {text:man,src:'manual'};
-  var a=hoARest(p);
-  if(a)return {text:a,src:'a'};
-  return {text:'未輸入',src:'none'};
-}
+function hoRestShow(d){var t=hoRestSum(d.rest);return t||'未輸入';}
 
 /* ───────── 預設片語 ───────── */
 function hoDefaultPhrases(){
@@ -204,9 +206,8 @@ CLINICAL_VIEWS.handover=function(box){
 };
 
 function hoOpen(){
-  hoRefreshPatients();
   var needUser=!hoUserName();
-  if(!needUser)hoSheet(function(){});
+  if(!needUser){hoSheet(function(){});hoMigrate();}
   var uf=hoUserObj().fab;
   if(uf&&typeof uf.x==='number')HO.fab={x:uf.x,y:uf.y};
   var old=document.getElementById('hoRoot');if(old)old.remove();
@@ -224,7 +225,7 @@ function hoOpen(){
     +'<div id="hoToast" class="ho-toast"></div>'
     +'<input type="file" id="hoImport" accept="application/json,.json" style="display:none">';
   document.body.appendChild(root);
-  HO.root=root;HO.drawer=false;HO.picker=false;HO.m=null;HO.vform=null;HO.menu=null;HO.edit=false;
+  HO.root=root;HO.drawer=false;HO.picker=false;HO.m=null;HO.menu=null;HO.edit=false;
   // 目前病人：沿用上次，否則第一位
   var ro=hoSortedRoster();
   if(!HO.cur||!ro.some(function(e){return String(e.pid)===String(HO.cur);}))HO.cur=ro.length?ro[0].pid:null;
@@ -241,7 +242,7 @@ function hoClose(){
 }
 function hoOnVisible(){
   if(document.hidden){hoFlushNote();return;}
-  if(HO.root){hoRefreshPatients();hoRender();}
+  if(HO.root)hoRender();
 }
 
 /* ───────── 繪製 ───────── */
@@ -252,10 +253,10 @@ function hoRender(){
 function hoCur(){var e=HO.cur?hoEntry(HO.cur):null;return e;}
 
 function hoRenderHeader(){
-  var e=hoCur(),st=e?hoStatus(e):null,p=st&&st.p;
+  var e=hoCur(),st=e?hoStatus(e):null;
   var title='交班單',sub='';
   if(e){
-    title=hoEsc(p?p.bed:(e.bed||''))+' '+hoEsc(p?p.name:(e.name||''));
+    title=hoEsc(hoLabelOf(e));
     sub=st.k==='ok'?'':'<span class="ho-tag ho-tag-'+st.k+'">'+hoEsc(st.label)+'</span>';
   }
   var ro=hoSortedRoster(),idx=ro.findIndex(function(x){return String(x.pid)===String(HO.cur);});
@@ -286,109 +287,70 @@ function hoRenderBody(){
   var e=hoCur();
   if(!e){
     body.innerHTML='<div class="ho-empty"><div style="font-size:44px">🩺</div>'
-      +'<div class="ho-empty-t">還沒有選負責的病人</div>'
-      +'<div class="ho-empty-s">從住院中的病人挑選這一班要照顧的人</div>'
-      +'<button class="ho-btn ho-btn-p" data-act="picker-open">選擇負責病人</button></div>';
+      +'<div class="ho-empty-t">還沒有選負責的床號</div>'
+      +'<div class="ho-empty-s">選這一班你負責的床位，再自己填入病人資料</div>'
+      +'<button class="ho-btn ho-btn-p" data-act="picker-open">選擇負責床號</button></div>';
     return;
   }
-  var st=hoStatus(e),p=st.p,d=hoD(e.pid);
+  var st=hoStatus(e),d=hoD(e.pid);
   var h='';
-  // 狀態提示
-  if(st.k==='dc')h+='<div class="ho-warn ho-warn-dc">這位病人已出院。筆記先保留給你交班參考，不需要時請按「移除」。<button class="ho-link" data-act="remove" data-pid="'+hoEsc(e.pid)+'">移除</button></div>';
-  if(st.k==='missing')h+='<div class="ho-warn ho-warn-dc">這位病人已不在 A 組名單中。<button class="ho-link" data-act="remove" data-pid="'+hoEsc(e.pid)+'">移除</button></div>';
-  if(st.k==='moved')h+='<div class="ho-warn ho-warn-mv">已由 '+hoEsc(e.seen)+' 轉到 '+hoEsc(p.bed)+'，資料已跟著病人。</div>';
+  if(st.k==='orphan')h+='<div class="ho-warn ho-warn-mv">這位病人原本在 <b>'+hoEsc(e.from||'—')+'</b>，但你重新選的床號裡沒有這張床。請指定新床號，或不需要時刪除。'
+    +'<div class="ho-warn-a"><button class="ho-mini ho-mini-p" data-act="bed-move">指定床號</button><button class="ho-mini" data-act="orph-del">刪除這位</button></div></div>';
 
-  // 基本資料
-  var rs=p?hoRestShow(p,d):{text:'未輸入',src:'none'};
-  var basic='';
-  if(p){
-    basic+='<div class="ho-info">'
-      +'<div><span>床位</span><b>'+hoEsc(p.bed)+'</b></div>'
-      +'<div><span>姓名</span><b>'+hoEsc(p.name)+'</b></div>'
-      +'<div><span>主治醫師</span><b>'+(hoEsc(hoDoctorName(p))||'—')+'</b></div>'
-      +'<div><span>看護</span><b>'+(hoEsc(hoCaregivers(p))||'—')+'</b></div>'
-      +'</div>';
-  } else basic+='<div class="ho-info"><div><span>床位</span><b>'+hoEsc(e.bed||'—')+'</b></div><div><span>姓名</span><b>'+hoEsc(e.name||'—')+'</b></div></div>';
-  basic+='<div class="ho-tiles">'
+  // 基本資料（全部自己填）
+  var rs=hoRestShow(d);
+  var basic='<div class="ho-brow">'
+    +'<button class="ho-bed" data-act="bed-move" aria-label="'+(st.k==='orphan'?'指定床號':'更換床號')+'"><b>'+hoEsc(hoLabelOf(e))+'</b><i>⇄</i></button>'
     +'<button class="ho-tile ho-t-gcs" data-act="tile" data-k="gcs"><span class="ho-tl">GCS</span><span class="ho-tv">'+hoEsc(hoGcsSum(d.gcs))+'</span></button>'
     +'<button class="ho-tile ho-t-o2" data-act="tile" data-k="o2"><span class="ho-tl">氧氣</span><span class="ho-tv">'+hoEsc(hoO2Sum(d.o2))+'</span></button>'
-    +'<button class="ho-tile ho-t-rest" data-act="tile" data-k="rest"><span class="ho-tl">約束'+(rs.src==='a'?'<em>A組</em>':'')+'</span><span class="ho-tv">'+hoEsc(rs.text)+'</span></button>'
-    +'</div>';
-  h+=hoAcc('basic','📋','基本資料',HO.open.basic?'':hoEsc(hoGcsSum(d.gcs)+'　'+hoO2Sum(d.o2)),basic);
+    +'<button class="ho-tile ho-t-nurse" data-act="tile" data-k="nurse"><span class="ho-tl">看護</span><span class="ho-tv">'+(d.nurse?hoEsc(d.nurse):'<em class="ho-none">—</em>')+'</span></button>'
+    +'</div>'
+    +'<button class="ho-tile ho-t-rest ho-rest-row" data-act="tile" data-k="rest"><span class="ho-tl">約束</span><span class="ho-tv">'+hoEsc(rs)+'</span></button>';
+  h+=hoAcc('basic','📋','基本資料/狀態',HO.open.basic?'':hoEsc(hoGcsSum(d.gcs)+'　'+hoO2Sum(d.o2)),basic);
 
   // 筆記
-  var vit=(d.vitals||[]);
-  var notes='<div class="ho-vchips">'
-    +'<button class="ho-chip'+(HO.vform&&HO.vform.type==='wt'?' on':'')+'" data-act="vchip" data-t="wt">＋體重</button>'
-    +'<button class="ho-chip'+(HO.vform&&HO.vform.type==='bg'?' on':'')+'" data-act="vchip" data-t="bg">＋血糖</button>'
-    +'<button class="ho-chip'+(HO.vform&&HO.vform.type==='io'?' on':'')+'" data-act="vchip" data-t="io">＋I/O</button>'
-    +'</div>';
-  if(HO.vform)notes+=hoVForm();
-  if(vit.length){
-    notes+='<ul class="ho-vlist">'+vit.slice().reverse().map(function(v){
-      return '<li><span class="ho-vt">'+hoEsc(v.t)+'</span><span class="ho-vv">'+hoEsc(hoVText(v))+'</span><button class="ho-x" data-act="vdel" data-id="'+hoEsc(v.id)+'" aria-label="刪除">✕</button></li>';
-    }).join('')+'</ul>';
-  }
-  notes+='<textarea id="hoNote" class="ho-note" data-phrase="1" data-pid="'+hoEsc(e.pid)+'" data-dirty="0" placeholder="在此輸入病況、需要注意的事或班內待辦…" rows="8">'+hoEsc(d.note||'')+'</textarea>';
-  var vsum=vit.length?('生命徵象 '+vit.length+' 筆'):'';
-  if(!HO.open.notes&&d.note)vsum+=(vsum?'　':'')+'有筆記';
-  h+=hoAcc('notes','📝','筆記',vsum,notes);
+  // 監測：點下去直接把要測的項目加到「交班內容」最上面（文字，可自己改）
+  var mon='<div class="ho-hint2">點一下就會把要測的項目加到「交班內容」最上面，再把 __ 換成數值。</div><div class="ho-mgrid">'
+    +HO_MON.map(function(m){return '<button class="ho-mbtn" data-act="mon" data-k="'+m.k+'">'+m.t+'</button>';}).join('')+'</div>';
+  h+=hoAcc('mon','⏱️','監測','',mon);
+
+  // 交班內容
+  var notes='<div class="ho-symrow"><button class="ho-sym ho-sym-j" data-act="jump" aria-label="跳到下一個空格">⤵ __</button>'
+    +hoSyms().map(function(x,i){return '<button class="ho-sym" data-act="sym" data-i="'+i+'">'+hoEsc(x)+'</button>';}).join('')
+    +'<button class="ho-sym ho-sym-e" data-act="sym-edit" aria-label="調整符號">✎</button></div>'
+    +'<textarea id="hoNote" class="ho-note" data-phrase="1" data-pid="'+hoEsc(e.pid)+'" data-dirty="0" placeholder="在此輸入交班內容…" rows="8">'+hoEsc(d.note||'')+'</textarea>';
+  var vsum=(!HO.open.notes&&d.note)?'有內容':'';
+  h+=hoAcc('notes','📝','交班內容',vsum,notes);
 
   body.innerHTML=h;
   body.scrollTop=keepScroll;
 }
-function hoVText(v){
-  if(v.type==='wt')return '體重 '+v.val+' kg';
-  if(v.type==='bg')return '血糖 '+v.val+' mg/dL';
-  return 'I/O　'+(v.io==='O'?'出 ':'入 ')+v.val+' ml'+(v.way?'（'+v.way+'）':'');
-}
-function hoVForm(){
-  var f=HO.vform,lab=f.type==='wt'?'體重 (kg)':f.type==='bg'?'血糖 (mg/dL)':'量 (ml)';
-  var h='<div class="ho-vform">';
-  if(f.type==='io')h+='<div class="ho-seg"><button class="'+(f.io==='I'?'on':'')+'" data-act="vio" data-v="I">入 (Intake)</button><button class="'+(f.io==='O'?'on':'')+'" data-act="vio" data-v="O">出 (Output)</button></div>';
-  h+='<div class="ho-vrow"><label>'+lab+'<input id="hoVVal" type="number" inputmode="decimal" step="any" placeholder="數值"></label>'
-    +'<label>時間<input id="hoVTime" type="time" value="'+hoNow()+'"></label></div>';
-  if(f.type==='io')h+='<label class="ho-vway">方式（選填）<input id="hoVWay" type="text" data-phrase="1" placeholder="例如：管灌、口服、尿、引流"></label>';
-  h+='<div class="ho-vact"><button class="ho-btn" data-act="vcancel">取消</button><button class="ho-btn ho-btn-p" data-act="vsave">加入</button></div></div>';
-  return h;
-}
-
 /* ───────── 側邊抽屜 ───────── */
 function hoRenderDrawer(){
   var w=document.getElementById('hoDrawerWrap');
   if(!HO.drawer){w.className='ho-drawer-wrap';w.innerHTML='';return;}
-  hoRefreshPatients();
-  var ro=hoSortedRoster(),nc=hoNewcomers();
+  var ro=hoSortedRoster();
   var h='<div class="ho-backdrop" data-act="drawer-close"></div><aside class="ho-drawer">';
   h+='<div class="ho-dh"><div class="ho-dt">我的病人<span>'+ro.length+' 位</span></div><button class="ho-ib" data-act="drawer-close" aria-label="關閉">✕</button></div>';
   h+='<div class="ho-dl">';
-  if(!ro.length)h+='<div class="ho-dempty">尚未選擇病人</div>';
+  if(!ro.length)h+='<div class="ho-dempty">尚未選擇床號</div>';
+  var orphHead=false;
   ro.forEach(function(e){
-    var st=hoStatus(e),p=st.p,d=hoD(e.pid);
-    var filled=(d.note&&d.note.trim())||d.gcs||d.o2||d.rest||(d.vitals&&d.vitals.length);
-    h+='<button class="ho-di'+(String(e.pid)===String(HO.cur)?' on':'')+(st.k==='dc'||st.k==='missing'?' dim':'')+'" data-act="pick" data-pid="'+hoEsc(e.pid)+'">'
-      +'<span class="ho-di-bed">'+hoEsc(p?p.bed:e.bed)+'</span>'
-      +'<span class="ho-di-name">'+hoEsc(p?p.name:e.name)+'</span>'
-      +(st.k!=='ok'?'<span class="ho-tag ho-tag-'+st.k+'">'+hoEsc(st.label)+'</span>':'')
-      +(filled?'<span class="ho-dot" title="已有資料"></span>':'')
+    var d=hoD(e.pid),orph=hoIsOrphan(e.pid);
+    if(orph&&!orphHead){orphHead=true;h+='<div class="ho-dgroup">對不上床位的病人</div>';}
+    h+='<button class="ho-di'+(String(e.pid)===String(HO.cur)?' on':'')+'" data-act="pick" data-pid="'+hoEsc(e.pid)+'">'
+      +'<span class="ho-di-bed">'+hoEsc(hoLabelOf(e))+'</span>'
+      +'<span class="ho-di-name">'+hoEsc(d.nurse?('看護：'+d.nurse):'')+'</span>'
+      +(hoHasContent(d)?'<span class="ho-dot" title="已有資料"></span>':'')
       +'</button>';
   });
   h+='</div>';
-  if(nc.length){
-    h+='<div class="ho-nc"><div class="ho-nc-t">床位有新病人</div>';
-    nc.forEach(function(n){
-      h+='<div class="ho-nc-i"><span><b>'+hoEsc(n.q.bed)+'</b> '+hoEsc(n.q.name)+'</span>'
-        +'<button class="ho-mini ho-mini-p" data-act="nc-add" data-pid="'+hoEsc(n.q.id)+'">加入</button>'
-        +'<button class="ho-mini" data-act="nc-skip" data-pid="'+hoEsc(n.q.id)+'">略過</button></div>';
-    });
-    h+='</div>';
-  }
   var sh=hoSheet();
   h+='<div class="ho-df">'
     +'<div class="ho-who"><button class="ho-who-b" data-act="user-page">👤 '+hoEsc(hoUserName())+' <small>切換</small></button>'
     +'<button class="ho-who-b" data-act="sheets">📄 '+hoEsc(sh.title||'')+' <small>紀錄</small></button></div>'
-    +'<button class="ho-btn ho-btn-p" data-act="picker-open">＋ 編輯負責名單</button>'
-    +'<div class="ho-df-row"><button class="ho-btn" data-act="refresh">↻ 重新整理</button><button class="ho-btn" data-act="newshift">📋 新班次</button></div>'
+    +'<button class="ho-btn ho-btn-p" data-act="picker-open">＋ 重新選擇床號</button>'
+    +'<button class="ho-btn" data-act="newshift">📋 新班次</button>'
     +'<div class="ho-df-row"><button class="ho-btn" data-act="phr-edit">✎ 個人片語</button><button class="ho-btn" data-act="export">⬇ 備份</button></div>'
     +'<button class="ho-btn" data-act="import">⬆ 匯入備份</button>'
     +'<button class="ho-btn ho-btn-g" data-act="close">← 回臨床區</button>'
@@ -400,42 +362,47 @@ function hoRenderDrawer(){
 /* ───────── 選擇負責病人 ───────── */
 function hoOpenPicker(){
   HO.picker=true;HO.drawer=false;hoRenderDrawer();
-  hoRefreshPatients();
   var el=document.getElementById('hoPicker');el.style.display='flex';
   hoRenderPicker();
 }
 function hoRenderPicker(){
   var el=document.getElementById('hoPicker');
-  var list=hoInHouse(),n=hoRoster().length;
-  var h='<div class="ho-ph"><div class="ho-pt">選擇負責病人<span id="hoPCount">已選 '+n+' 位</span></div>'
+  var n=hoRoster().filter(function(e){return !hoIsOrphan(e.pid);}).length;
+  var h='<div class="ho-ph"><div class="ho-pt">選擇負責床號<span id="hoPCount">已選 '+n+' 床</span></div>'
     +'<label class="ho-paint"><input type="checkbox" id="hoPaint"'+(HO.paint?' checked':'')+'> 滑動連選</label></div>'
+    +'<div class="ho-pwrap"><div class="ho-pnote">點選你這一班負責的床。已有資料但這次沒選的病人，會放到「對不上床位的病人」。</div>'
     +'<div class="ho-pg'+(HO.paint?' paint':'')+'" id="hoPGrid">';
-  if(!list.length)h+='<div class="ho-dempty" style="grid-column:1/-1">A 組目前沒有住院中的病人</div>';
-  list.forEach(function(p){
-    var on=hoInRoster(p.id);
-    h+='<div class="ho-pc'+(on?' on':'')+'" data-pcell="'+hoEsc(p.id)+'"><b>'+hoEsc(p.bed)+'</b><span>'+hoEsc(p.name)+'</span><i>✓</i></div>';
+  var data=hoAllData();
+  B_BEDS.forEach(function(b){
+    var nm=hoHasContent(data[b.id])?'已填':'';
+    h+='<div class="ho-pc'+(hoInRoster(b.id)?' on':'')+'" data-pcell="'+hoEsc(b.id)+'"><b>'+hoEsc(b.id)+'</b><span>'+(nm?hoEsc(nm):'&nbsp;')+'</span><i>✓</i></div>';
   });
-  h+='</div><div class="ho-pf"><button class="ho-btn ho-btn-p ho-btn-lg" data-act="picker-done">完成</button></div>';
+  h+='</div></div><div class="ho-pf"><button class="ho-btn ho-btn-p ho-btn-lg" data-act="picker-done">完成</button></div>';
   el.innerHTML=h;
 }
-function hoTogglePick(pid,mode){
-  var inR=hoInRoster(pid);
+function hoTogglePick(key,mode){
+  var inR=hoInRoster(key);
   if(mode==='add'&&inR)return;
   if(mode==='remove'&&!inR)return;
-  if(inR)hoRemovePatient(pid);else hoAddPatient(pid);
-  var c=document.querySelector('#hoPGrid [data-pcell="'+String(pid).replace(/"/g,'')+'"]');
+  if(inR)hoRemoveEntry(key);else hoAddBed(key);
+  var c=document.querySelector('#hoPGrid [data-pcell="'+String(key).replace(/"/g,'')+'"]');
   if(c)c.classList.toggle('on',!inR);
-  var cnt=document.getElementById('hoPCount');if(cnt)cnt.textContent='已選 '+hoRoster().length+' 位';
+  var cnt=document.getElementById('hoPCount');if(cnt)cnt.textContent='已選 '+hoRoster().filter(function(e){return !hoIsOrphan(e.pid);}).length+' 床';
 }
 function hoClosePicker(){
+  var mv=hoSweepOrphans();
   HO.picker=false;
   document.getElementById('hoPicker').style.display='none';
   var ro=hoSortedRoster();
   if(!HO.cur||!ro.some(function(e){return String(e.pid)===String(HO.cur);}))HO.cur=ro.length?ro[0].pid:null;
   hoRender();
+  if(mv)hoToast(mv+' 位病人對不上床位，已放到「對不上床位的病人」');
 }
 
 /* ───────── 設定視窗：GCS / 氧氣 / 約束 ───────── */
+// 約束選項：與 A 組「約束—細項」視窗相同（modules/a-detail.js）
+var HO_REST_METHODS=['L手','R手','L腳','R腳','四肢','手套','胸約','磁扣'];
+var HO_REST_REASONS=['防跌倒','防拔管','協助治療','防自傷'];
 var HO_O2={
   modes:['RA','N/C','V/M','S/M','潮濕瓶','NRM','HFNC','NIPPV'],
   nc:['1','2','3','4'],
@@ -443,14 +410,21 @@ var HO_O2={
   smFlow:['6','7','8','9','10','15'],
   huFi:['31','35','40','50','70','100'],huFlow:['6','8','10','15']
 };
+var HO_SYMS_DEF=['(',')','↑','↓','→','+','-','*','/','?','%'];
+function hoSyms(){var u=hoUserObj().syms;return (Array.isArray(u)&&u.length)?u:HO_SYMS_DEF.slice();}
 function hoOpenModal(type){
   var e=hoCur();if(!e)return;
-  var d=hoD(e.pid),p=hoPatient(e.pid);
+  HO.mFresh=true;  // 只有剛開啟時才做滑入動畫，之後點選項目只換內容
+  var d=hoD(e.pid);
+  if(type==='bed'){HO.m={type:'bed'};hoRenderModal();hoRenderFab();return;}
+  if(type==='sym'){HO.m={type:'sym',s:{list:hoSyms().slice(),inp:''}};hoRenderModal();hoRenderFab();return;}
+  if(type==='nurse'){HO.m={type:'nurse',s:{sel:String(d.nurse||'').split('、').filter(Boolean)}};hoRenderModal();hoRenderFab();return;}
   if(type==='gcs')HO.m={type:type,s:Object.assign({e:'4',v:'5',m:'6'},d.gcs||{})};
   if(type==='o2')HO.m={type:type,s:Object.assign({mode:'',flow:'',fiO2:'',hasHumidifier:false},d.o2||{})};
   if(type==='rest'){
-    var r=d.rest&&!d.rest.none?d.rest:{limbs:[],tools:[],reasons:[]};
-    HO.m={type:type,s:{limbs:(r.limbs||[]).slice(),tools:(r.tools||[]).slice(),reasons:(r.reasons||[]).slice(),none:!!(d.rest&&d.rest.none),a:p?hoARest(p):''}};
+    var r=d.rest&&!d.rest.none?d.rest:{};
+    var ms=r.methods?r.methods.slice():(r.limbs||[]).concat(r.tools||[]);   // 舊格式自動轉換
+    HO.m={type:type,s:{methods:ms,reason:r.reason||((r.reasons||[])[0]||''),none:!!(d.rest&&d.rest.none)}};
   }
   hoRenderModal();hoRenderFab();
 }
@@ -464,7 +438,42 @@ function hoMulti(field,val,arr){
 function hoRenderModal(){
   var w=document.getElementById('hoModal');
   if(!HO.m){w.style.display='none';w.innerHTML='';return;}
+  var oldMb=w.querySelector('.ho-mb'),keepTop=oldMb?oldMb.scrollTop:0;
   var m=HO.m,s=m.s,h='';
+  var anim=!!HO.mFresh;HO.mFresh=false;
+  if(m.type==='mon'){
+    var cfg=HO_MON.find(function(x){return x.k===m.k;}),done=m.done||{};
+    h+='<div class="ho-mh"><b>'+cfg.t+'</b><button class="ho-ib" data-act="m-close">✕</button></div><div class="ho-mb"><div class="ho-hint2">'+cfg.hint+'</div><div class="ho-og">';
+    cfg.opts.forEach(function(o){h+='<button class="ho-o'+(done[o.v]?' on':'')+'" data-act="mon-go" data-k="'+m.k+'" data-v="'+hoEsc(o.v)+'">'+hoEsc(o.t)+(done[o.v]?(cfg.rep&&done[o.v]>1?' ×'+done[o.v]:' ✓'):'')+'</button>';});
+    if(m.k==='bg')h+='<button class="ho-o'+(m.other?' on':'')+'" data-act="mon-other">其他時間'+(m.other?' ▾':'')+'</button>';
+    h+='</div>';
+    if(m.k==='bg'&&m.other){
+      h+='<div class="ho-gl">其他時間（點整點）</div><div class="ho-hgrid">';
+      for(var hh=1;hh<=24;hh++)h+='<button class="ho-o'+(done[String(hh)]?' on':'')+'" data-act="mon-go" data-k="bg" data-v="'+hh+'">'+hh+'</button>';
+      h+='</div>';
+    }
+    h+='</div><div class="ho-mf"><button class="ho-btn ho-btn-p" data-act="m-close">關閉</button></div>';
+    w.innerHTML='<div class="ho-mback" data-act="m-close"></div><div class="ho-sheet ho-sheet-mon'+(m.k==='bg'?' ho-sheet-mon-bg':'')+(anim?' ho-anim':'')+'">'+h+'</div>';
+    w.style.display='block';var nb1=w.querySelector('.ho-mb');if(nb1)nb1.scrollTop=keepTop;return;
+  }
+  if(m.type==='bed'){
+    var cure=hoCur(),dat=hoAllData(),inR={};hoRoster().forEach(function(x){inR[x.pid]=1;});
+    h+='<div class="ho-mh"><b>選擇新床號</b><button class="ho-ib" data-act="m-close">✕</button></div><div class="ho-mb"><div class="ho-hint2">這位病人的全部資料會搬到你選的床。選到已有資料的床會先問你要不要覆蓋。</div><div class="ho-bgrid">';
+    B_BEDS.forEach(function(b){var nm=hoHasContent(dat[b.id])?'有資料':'';h+='<button class="ho-o'+(cure&&cure.pid===b.id?' on':'')+(inR[b.id]?' ho-in-r':'')+'" data-act="bed-go" data-b="'+b.id+'"><span>'+b.id+'</span><small>'+hoEsc(nm)+'</small></button>';});
+    h+='</div></div><div class="ho-mf"><button class="ho-btn" data-act="m-close">取消</button></div>';
+    w.innerHTML='<div class="ho-mback" data-act="m-close"></div><div class="ho-sheet ho-sheet-'+m.type+(anim?' ho-anim':'')+'">'+h+'</div>';w.style.display='block';var nb0=w.querySelector('.ho-mb');if(nb0)nb0.scrollTop=keepTop;return;
+  }
+  if(m.type==='sym'){
+    h+='<div class="ho-mh"><b>調整符號按鈕</b><button class="ho-ib" data-act="m-close">✕</button></div><div class="ho-mb"><div class="ho-hint2">這排按鈕就是交班內容上方的符號。◀ 往前移、✕ 刪除；下面可以新增（最多 6 個字，可以是 mmHg、→→ 這類）。</div><div class="ho-symed">';
+    s.list.forEach(function(x,i){h+='<div class="ho-syme"><b>'+hoEsc(x)+'</b><span>'+(i>0?'<button data-act="sym-left" data-i="'+i+'" aria-label="往前移">◀</button>':'')+'<button data-act="sym-del" data-i="'+i+'" aria-label="刪除">✕</button></span></div>';});
+    h+='</div><div class="ho-symadd"><input data-mi="inp" maxlength="6" placeholder="輸入要新增的符號" value="'+hoEsc(s.inp||'')+'" autocomplete="off"><button class="ho-btn ho-btn-p" data-act="sym-add">新增</button></div></div>';
+    h+='<div class="ho-mf"><button class="ho-btn" data-act="sym-reset">還原預設</button><button class="ho-btn ho-btn-p" data-act="m-save">完成</button></div>';
+  }
+  if(m.type==='nurse'){
+    var lst=getNurseList().slice();s.sel.forEach(function(x){if(lst.indexOf(x)<0)lst.push(x);});
+    h+='<div class="ho-mh"><b>看護</b><button class="ho-ib" data-act="m-close">✕</button></div><div class="ho-mb"><div class="ho-hint2">清單來自「系統管理 → 看護選項清單」，可複選。</div><div class="ho-og">'+lst.map(function(o){return hoMulti('sel',o,s.sel);}).join('')+'</div></div>';
+    h+='<div class="ho-mf"><button class="ho-btn" data-act="m-clear">清除</button><button class="ho-btn ho-btn-p" data-act="m-save">確認</button></div>';
+  }
   if(m.type==='gcs'){
     h+='<div class="ho-mh"><b>GCS 昏迷指數</b><button class="ho-ib" data-act="m-close">✕</button></div><div class="ho-mb">';
     [['E','e',['C','1','2','3','4']],['V','v',['T','A','1','2','3','4','5']],['M','m',['1','2','3','4','5','6']]].forEach(function(r){
@@ -495,22 +504,23 @@ function hoRenderModal(){
   }
   if(m.type==='rest'){
     h+='<div class="ho-mh"><b>約束設定</b><button class="ho-ib" data-act="m-close">✕</button></div><div class="ho-mb">';
-    h+='<div class="ho-asrc">A 組目前：<b>'+(m.s.a?hoEsc(m.s.a):'無進行中的約束')+'</b></div>';
-    h+='<button class="ho-o ho-wide'+(s.none?' on':'')+'" data-act="mnone">'+(s.none?'☑':'☐')+' 無約束（覆蓋 A 組）</button>';
+    h+='<button class="ho-o ho-wide'+(s.none?' on':'')+'" data-act="mnone">'+(s.none?'☑':'☐')+' 無約束</button>';
     if(!s.none){
-      h+='<div class="ho-gl">部位</div><div class="ho-og">'+['左手','右手','左腳','右腳','胸部'].map(function(o){return hoMulti('limbs',o,s.limbs);}).join('')+'</div>';
-      h+='<div class="ho-gl">工具</div><div class="ho-og">'+['拍','胸約','磁扣','腕'].map(function(o){return hoMulti('tools',o,s.tools);}).join('')+'</div>';
-      h+='<div class="ho-gl">預防</div><div class="ho-og">'+['拔管','跌倒','協助治療','自傷'].map(function(o){return hoMulti('reasons',o,s.reasons);}).join('')+'</div>';
+      h+='<div class="ho-gl">約束方式（可複選）</div><div class="ho-og">'+HO_REST_METHODS.map(function(o){return hoMulti('methods',o,s.methods);}).join('')+'</div>';
+      h+='<div class="ho-gl">預防原因</div><div class="ho-og">'+HO_REST_REASONS.map(function(o){return '<button class="ho-o'+(s.reason===o?' on':'')+'" data-act="mr" data-v="'+o+'">'+o+'</button>';}).join('')+'</div>';
     }
     h+='<div class="ho-gsum">'+hoEsc(hoRestSum(s.none?{none:true}:s)||'（未選）')+'</div></div>';
-    h+='<div class="ho-mf"><button class="ho-btn" data-act="m-follow">改用 A 組資料</button><button class="ho-btn ho-btn-p" data-act="m-save">確認</button></div>';
+    h+='<div class="ho-mf"><button class="ho-btn" data-act="m-clear">清除</button><button class="ho-btn ho-btn-p" data-act="m-save">確認</button></div>';
   }
-  w.innerHTML='<div class="ho-mback" data-act="m-close"></div><div class="ho-sheet">'+h+'</div>';
+  w.innerHTML='<div class="ho-mback" data-act="m-close"></div><div class="ho-sheet ho-sheet-'+m.type+(anim?' ho-anim':'')+'">'+h+'</div>';
   w.style.display='block';
+  var nb=w.querySelector('.ho-mb');if(nb)nb.scrollTop=keepTop;
 }
 function hoModalSave(){
   var e=hoCur();if(!e||!HO.m)return;
   var m=HO.m,s=m.s;
+  if(m.type==='sym'){hoUserPatch({syms:s.list.slice()});}
+  if(m.type==='nurse')hoPatch(e.pid,{nurse:s.sel.join('、')});
   if(m.type==='gcs')hoPatch(e.pid,{gcs:{e:s.e,v:s.v,m:s.m}});
   if(m.type==='o2'){
     if(!s.mode){hoPatch(e.pid,{o2:null});}
@@ -521,8 +531,8 @@ function hoModalSave(){
   }
   if(m.type==='rest'){
     if(s.none)hoPatch(e.pid,{rest:{none:true}});
-    else if(!s.limbs.length&&!s.tools.length&&!s.reasons.length)hoPatch(e.pid,{rest:null});
-    else hoPatch(e.pid,{rest:{limbs:s.limbs,tools:s.tools,reasons:s.reasons}});
+    else if(!s.methods.length&&!s.reason)hoPatch(e.pid,{rest:null});
+    else hoPatch(e.pid,{rest:{methods:s.methods,reason:s.reason}});
   }
   hoCloseModal();hoRenderBody();hoRenderHeader();
 }
@@ -557,11 +567,9 @@ function hoNewShift(){
     hoFlushNote();
     hoSheet(function(x,u,sh){
       var n=hoNewSheetObj(hoDefaultTitle(u.sheets),sh);
-      // 沿用病人目前所在床位，避免「由…轉入」提示重複出現
-      (n.roster||[]).forEach(function(e){var p=hoPatient(e.pid);if(p)e.seen=p.bed;});
       u.sheets.push(n);u.cur=n.id;
     });
-    HO.vform=null;
+    
     var sorted=hoSortedRoster();HO.cur=sorted.length?sorted[0].pid:null;
     HO.drawer=false;hoRender();hoToast('已建立新班次（舊的在「交班單紀錄」）');
   },'建立');
@@ -606,7 +614,9 @@ function hoShowUserPage(force){
   var h='<div class="ho-ph"><div class="ho-pt">你是誰？</div></div><div class="ho-eb">'
     +'<div class="ho-hint2">點選你的名字即可。交班單、片語依使用者分開，手機與電腦同步。</div>';
   if(!names.length)h+='<div class="ho-dempty">還沒有任何使用者<br>請管理員到「系統管理 → 交班單使用者」新增</div>';
-  names.forEach(function(n){h+='<button class="ho-di'+(n===curName?' on':'')+'" data-act="user-pick" data-n="'+hoEsc(n)+'"><span class="ho-di-name">👤 '+hoEsc(n)+'</span>'+(n===curName?'<span class="ho-tag ho-tag-moved">目前</span>':'')+'</button>';});
+  h+='<div class="ho-ugrid">';
+  names.forEach(function(n){h+='<button class="ho-un'+(n===curName?' on':'')+'" data-act="user-pick" data-n="'+hoEsc(n)+'" title="'+hoEsc(n)+'">'+hoEsc(n)+'</button>';});
+  h+='</div>';
   h+='</div><div class="ho-pf"><button class="ho-btn ho-btn-lg" data-act="'+(force?'close':'page-close')+'">'+(force?'← 回臨床區':'取消')+'</button></div>';
   hoPage(h);
 }
@@ -651,14 +661,16 @@ function hoRenderFab(){
 function hoCloseMenu(){HO.menu=null;var m=document.getElementById('hoMenu');if(m){m.style.display='none';m.innerHTML='';}}
 function hoToggleMenu(){
   if(HO.menu){hoCloseMenu();return;}
-  HO.menu={level:0,g:null,q:''};hoRenderMenu();
+  HO.menu={level:0,g:null,q:'',view:hoUserObj().mview==='list'?'list':'wheel',sel:0,gsel:0};hoRenderMenu();
 }
 function hoRenderMenu(){
   var m=document.getElementById('hoMenu');if(!m||!HO.menu)return;
+  if(HO.menu.view!=='list'){hoRenderWheel(m);return;}
+  m.className='ho-menu';m.style.cssText='';
   var ph=hoPhrases(),q=HO.menu.q.trim().toLowerCase(),h='';
   h+='<div class="ho-mnh">'
     +(HO.menu.level===1&&!q?'<button class="ho-mnb" data-act="fab-back">‹ '+hoEsc(ph[HO.menu.g].name)+'</button>':'<div class="ho-mnt">快捷片語</div>')
-    +'<button class="ho-mnx" data-act="fab-close" aria-label="關閉">✕</button></div>';
+    +'<button class="ho-mnv" data-act="fab-view" data-v="wheel">◎ 轉盤</button><button class="ho-mnx" data-act="fab-close" aria-label="關閉">✕</button></div>';
   h+='<input id="hoMenuQ" class="ho-mq" type="search" placeholder="搜尋片語…" value="'+hoEsc(HO.menu.q)+'" autocomplete="off">';
   h+='<div class="ho-mnl">';
   if(q){
@@ -685,6 +697,91 @@ function hoRenderMenu(){
   m.style.left=left+'px';
   if(below){m.style.top=(HO.fab.y+60)+'px';m.style.bottom='auto';m.style.maxHeight=(H-HO.fab.y-70)+'px';}
   else{m.style.bottom=(H-HO.fab.y+8)+'px';m.style.top='auto';m.style.maxHeight=(HO.fab.y-16)+'px';}
+}
+/* ───────── 轉盤式片語選單（右側半圓，像相機焦距轉盤） ───────── */
+function hoWheelItems(){
+  var ph=hoPhrases(),mn=HO.menu;
+  if(mn.level===0)return ph.map(function(g,i){return {t:g.name,sub:g.items.length+' 個片語',g:i,i:i};});
+  var g=ph[mn.g];if(!g)return [];
+  return g.items.map(function(it,i){return {t:it.label,sub:it.text,g:mn.g,i:i};});
+}
+function hoRenderWheel(m){
+  var mn=HO.menu,items=hoWheelItems(),n=items.length,ph=hoPhrases(),STEP=15;
+  var W=window.innerWidth,H=window.innerHeight;
+  var R=Math.round(Math.min(250,W*0.62,H*0.44)),cy=Math.round(H/2);
+  m.className='ho-menu ho-wheel';m.style.cssText='';
+  var sel=Math.max(0,Math.min(n-1,mn.sel||0));mn.sel=sel;
+  var title=mn.level===0?'快捷片語':(ph[mn.g]?ph[mn.g].name:'');
+  var h='<div class="ho-wback" data-act="fab-close"></div>'
+    +'<div class="ho-wdisc" style="width:'+(2*R)+'px;height:'+(2*R)+'px;top:'+(cy-R)+'px;right:'+(-R)+'px"></div>'
+    +'<div class="ho-wptr" style="top:'+(cy-8)+'px;right:'+R+'px"></div>'
+    +'<div class="ho-wdial fd" style="top:'+cy+'px">';
+  if(n){
+    for(var k=-18;k<=(n-1)*3+18;k++)h+='<i class="ho-wt'+(k%3===0?' mj':'')+'" style="left:'+(-R)+'px;width:'+R+'px;transform:rotate('+(-k*STEP/3)+'deg)"></i>';
+    items.forEach(function(it,i){h+='<div class="ho-wi" style="left:'+(-R)+'px;width:'+R+'px;transform:rotate('+(-i*STEP)+'deg)"><span style="max-width:'+(R-96)+'px">'+hoEsc(it.t)+'</span></div>';});
+  }
+  h+='</div>'
+    +'<div class="ho-wdisc ho-whit" style="width:'+(2*R)+'px;height:'+(2*R)+'px;top:'+(cy-R)+'px;right:'+(-R)+'px"></div>'
+    +'<div class="ho-wbub" style="top:'+cy+'px;right:'+(R+22)+'px;width:'+Math.max(104,Math.min(220,W-R-40))+'px"></div>'
+    +'<div class="ho-wbar top">'+(mn.level===1?'<button class="ho-wpill" data-act="fab-back">‹ '+hoEsc(title)+'</button>':'<span class="ho-wpill ho-wttl">'+hoEsc(title)+'</span>')+'<button class="ho-wx" data-act="fab-close" aria-label="關閉">✕</button></div>'
+    +'<div class="ho-wbar bot"><button class="ho-wpill" data-act="fab-view" data-v="list">☰ 清單/搜尋</button><button class="ho-wpill" data-act="phr-edit">✎ 編輯</button></div>';
+  m.innerHTML=h;m.style.display='block';
+  var dial=m.querySelector('.ho-wdial'),hit=m.querySelector('.ho-whit'),bub=m.querySelector('.ho-wbub'),els=dial.querySelectorAll('.ho-wi');
+  var phi=sel*STEP,cur=sel;
+  function showBub(){
+    if(!n){bub.innerHTML='<b>這一組還沒有片語</b><em>點右下「✎ 編輯」新增</em>';return;}
+    var it=items[cur];
+    bub.innerHTML='<b>'+hoEsc(it.t)+'</b>'+(mn.level===1?'<div>'+hoEsc(it.sub)+'</div>':'<div>'+hoEsc(it.sub)+'</div>')+'<em>'+(mn.level===0?'點黃色項目打開':'點黃色項目插入')+'</em>';
+  }
+  function paint(p,anim){
+    dial.style.transition=anim?'transform .26s cubic-bezier(.2,.8,.2,1)':'none';
+    dial.style.transform='rotate('+p+'deg)';
+    var s=Math.max(0,Math.min(n-1,Math.round(p/STEP)));
+    for(var i=0;i<n;i++){var a=Math.abs(p-i*STEP);els[i].style.opacity=a>84?0:(1-a/84*.75).toFixed(2);els[i].classList.toggle('on',i===s);}
+    if(s!==cur){cur=s;mn.sel=s;showBub();try{if(navigator.vibrate)navigator.vibrate(6);}catch(_){}}
+  }
+  function confirm(i){
+    if(mn.level===0){mn.gsel=i;mn.g=items[i].g;mn.level=1;mn.sel=0;hoRenderMenu();}
+    else{var it=ph[mn.g].items[i];hoCloseMenu();hoInsert(it.text);}
+  }
+  function clampP(p){return Math.max(-8,Math.min((n-1)*STEP+8,p));}
+  if(n){
+    paint(phi,false);
+    var d=null;
+    hit.addEventListener('pointerdown',function(e){
+      d={y:e.clientY,p:phi,moved:false,ly:e.clientY,lt:e.timeStamp,v:0};
+      try{hit.setPointerCapture(e.pointerId);}catch(_){}
+    });
+    hit.addEventListener('pointermove',function(e){
+      if(!d)return;
+      var dy=e.clientY-d.y;
+      if(!d.moved&&Math.abs(dy)<6)return;
+      d.moved=true;
+      var dt=e.timeStamp-d.lt;
+      if(dt>0){d.v=d.v*.6+(-(e.clientY-d.ly)/R*57.3/dt)*.4;d.ly=e.clientY;d.lt=e.timeStamp;}
+      phi=clampP(d.p-dy/R*57.3);paint(phi,false);
+    });
+    var up=function(e){
+      if(!d)return;var dd=d;d=null;
+      if(dd.moved){
+        var v=(e.timeStamp-dd.lt>80)?0:dd.v;
+        var s=Math.max(0,Math.min(n-1,Math.round((phi+v*180)/STEP)));
+        phi=s*STEP;paint(phi,true);return;
+      }
+      var rc=m.getBoundingClientRect(),dx=rc.right-e.clientX,dy2=e.clientY-(rc.top+cy);
+      var dist=Math.sqrt(dx*dx+dy2*dy2);if(dist>R||dist<50)return;
+      var th=Math.atan2(-dy2,dx)*57.3,idx=Math.round((phi-th)/STEP);
+      if(idx<0||idx>=n)return;
+      if(idx===cur)confirm(idx);else{phi=idx*STEP;paint(phi,true);}
+    };
+    hit.addEventListener('pointerup',up);
+    hit.addEventListener('pointercancel',function(){d=null;});
+    hit.addEventListener('wheel',function(e){
+      e.preventDefault();
+      var s=Math.max(0,Math.min(n-1,cur+(e.deltaY>0?1:-1)));phi=s*STEP;paint(phi,true);
+    },{passive:false});
+  }
+  showBub();
 }
 function hoInsert(text){
   var el=HO.lastField;
@@ -784,15 +881,14 @@ function hoOpenEditor(){
 /* ───────── 事件 ───────── */
 function hoSelect(pid){
   hoFlushNote();
-  HO.cur=String(pid);HO.vform=null;
-  var r=hoRoster(),e=r.find(function(x){return String(x.pid)===String(pid);});
-  var p=hoPatient(pid);
-  if(e&&p&&e.seen!==p.bed){e.seen=p.bed;hoSaveRoster(r);}
+  HO.cur=String(pid);
   var b=document.getElementById('hoBody');if(b)b.scrollTop=0;
 }
 function hoBind(){
   var root=HO.root;
   root.addEventListener('click',hoOnClick);
+  // 點符號按鈕時不要讓輸入框失去焦點（鍵盤才不會收起來）
+  root.addEventListener('mousedown',function(e){if(e.target.closest&&e.target.closest('.ho-sym'))e.preventDefault();});
   root.addEventListener('input',hoOnInput);
   root.addEventListener('change',hoOnChange);
   root.addEventListener('focusin',hoTrackField);
@@ -882,45 +978,56 @@ function hoOnClick(e){
     case 'tile':hoOpenModal(ds.k);break;
     case 'picker-open':hoOpenPicker();break;
     case 'picker-done':hoClosePicker();break;
-    case 'refresh':hoRefreshPatients();hoRender();hoToast('已更新病人資料');break;
     case 'newshift':hoNewShift();break;
     case 'undo':hoUndo();break;
     case 'export':hoExport();break;
     case 'import':document.getElementById('hoImport').click();break;
-    case 'remove':hoRemovePatient(ds.pid);{var s=hoSortedRoster();HO.cur=s.length?s[0].pid:null;}hoRender();break;
-    case 'nc-add':hoAddPatient(ds.pid);hoRender();hoToast('已加入負責名單');break;
-    case 'nc-skip':hoSheet(function(x,u,sh){if(!sh.dismiss)sh.dismiss={};sh.dismiss[String(ds.pid)]=1;});hoRender();break;
-    // 生命徵象
-    case 'vchip':HO.vform=(HO.vform&&HO.vform.type===ds.t)?null:{type:ds.t,io:'I'};hoRenderBody();
-      if(HO.vform){var vi=document.getElementById('hoVVal');if(vi)vi.focus();}break;
-    case 'vio':HO.vform.io=ds.v;hoRenderBody();break;
-    case 'vcancel':HO.vform=null;hoRenderBody();break;
-    case 'vsave':{
-      var val=(document.getElementById('hoVVal')||{}).value;
-      if(val===''||val==null||isNaN(parseFloat(val))){hoToast('請輸入數值');break;}
-      var d=hoD(HO.cur);d.vitals=d.vitals||[];
-      d.vitals.push({id:hoId(),t:(document.getElementById('hoVTime')||{}).value||hoNow(),type:HO.vform.type,val:String(parseFloat(val)),io:HO.vform.io,way:((document.getElementById('hoVWay')||{}).value||'').trim()});
-      hoSaveD(HO.cur,d);HO.vform=null;hoRenderBody();hoToast('已加入');break;}
-    case 'vdel':{var dd=hoD(HO.cur);dd.vitals=(dd.vitals||[]).filter(function(v){return v.id!==ds.id;});hoSaveD(HO.cur,dd);hoRenderBody();break;}
+    case 'bed-move':hoFlushNote();hoOpenModal('bed');break;
+    case 'bed-go':hoMoveTo(ds.b);break;
+    case 'orph-del':{
+      var oe=hoCur();if(!oe)break;
+      showConfirm('刪除「'+hoLabelOf(oe)+'」這位病人的全部資料？無法復原。',function(ok){
+        if(!ok)return;
+        hoSheet(function(x,u,sh){delete sh.data[oe.pid];sh.roster=sh.roster.filter(function(z){return String(z.pid)!==String(oe.pid);});});
+        var sr=hoSortedRoster();HO.cur=sr.length?sr[0].pid:null;hoRender();
+      },'刪除');break;}
+    // 監測
+    case 'mon':hoMonOpen(ds.k);break;
+    case 'mon-go':hoMonGo(ds.k,ds.v);break;
+    case 'mon-other':HO.m.other=!HO.m.other;hoRenderModal();break;
+    case 'jump':hoJump();break;
     // 設定視窗
     case 'm-close':hoCloseModal();break;
     case 'm-save':hoModalSave();break;
+    case 'sym':{var sy=hoSyms()[+ds.i];if(sy!=null)hoInsert(sy);break;}
+    case 'sym-edit':hoOpenModal('sym');break;
+    case 'sym-del':HO.m.s.list.splice(+ds.i,1);hoRenderModal();break;
+    case 'sym-left':{var L=HO.m.s.list,i0=+ds.i;if(i0>0){var t0=L[i0];L[i0]=L[i0-1];L[i0-1]=t0;}hoRenderModal();break;}
+    case 'sym-reset':HO.m.s.list=HO_SYMS_DEF.slice();hoRenderModal();break;
+    case 'sym-add':{var v0=String(HO.m.s.inp||'').trim();
+      if(!v0){hoToast('先輸入要新增的符號');break;}
+      if(HO.m.s.list.indexOf(v0)>=0){hoToast('已經有「'+v0+'」了');break;}
+      if(HO.m.s.list.length>=24){hoToast('最多 24 個');break;}
+      HO.m.s.list.push(v0);HO.m.s.inp='';hoRenderModal();break;}
     case 'm-clear':{
+      if(HO.m.type==='nurse')hoPatch(HO.cur,{nurse:''});
       if(HO.m.type==='gcs')hoPatch(HO.cur,{gcs:null});
       if(HO.m.type==='o2')hoPatch(HO.cur,{o2:null});
+      if(HO.m.type==='rest')hoPatch(HO.cur,{rest:null});
       hoCloseModal();hoRenderBody();break;}
-    case 'm-follow':hoPatch(HO.cur,{rest:null});hoCloseModal();hoRenderBody();break;
     case 'mo':{
       var s2=HO.m.s;s2[ds.f]=ds.v;
       if(HO.m.type==='o2'&&ds.f==='mode'){s2.flow='';s2.fiO2='';s2.hasHumidifier=false;}
       hoRenderModal();break;}
     case 'mt':{var arr=HO.m.s[ds.f],ix=arr.indexOf(ds.v);if(ix>=0)arr.splice(ix,1);else arr.push(ds.v);hoRenderModal();break;}
     case 'mhum':HO.m.s.hasHumidifier=!HO.m.s.hasHumidifier;hoRenderModal();break;
+    case 'mr':HO.m.s.reason=(HO.m.s.reason===ds.v)?'':ds.v;hoRenderModal();break;
     case 'mnone':HO.m.s.none=!HO.m.s.none;hoRenderModal();break;
     // 片語選單
     case 'fab-close':hoCloseMenu();break;
     case 'fab-group':HO.menu.level=1;HO.menu.g=+ds.g;hoRenderMenu();break;
-    case 'fab-back':HO.menu.level=0;hoRenderMenu();break;
+    case 'fab-back':HO.menu.level=0;HO.menu.sel=HO.menu.gsel||0;hoRenderMenu();break;
+    case 'fab-view':HO.menu.view=ds.v==='list'?'list':'wheel';hoUserPatch({mview:HO.menu.view});hoRenderMenu();break;
     case 'fab-pick':{var it=hoPhrases()[+ds.g].items[+ds.i];hoCloseMenu();hoInsert(it.text);break;}
     case 'phr-edit':hoOpenEditor();break;
     // 片語編輯器
@@ -931,7 +1038,7 @@ function hoOnClick(e){
     case 'user-pick':if(hoSetUser(ds.n)){hoPageClose();HO.drawer=false;hoRender();hoToast('已切換：'+ds.n);if(!hoRoster().length)hoOpenPicker();}break;
     case 'page-close':hoFlushNote();hoPageClose();hoRender();break;
     case 'sheets':HO.drawer=false;hoRenderDrawer();hoShowSheets();break;
-    case 'sheet-open':hoFlushNote();hoSheet(function(x,u){u.cur=ds.id;});hoPageClose();{var sr=hoSortedRoster();HO.cur=sr.length?sr[0].pid:null;}HO.vform=null;hoRender();hoToast('已開啟這份交班單');break;
+    case 'sheet-open':hoFlushNote();hoSheet(function(x,u){u.cur=ds.id;});hoPageClose();{var sr=hoSortedRoster();HO.cur=sr.length?sr[0].pid:null;}hoRender();hoToast('已開啟這份交班單');break;
     case 'sheet-del':{
       var u0=hoUserObj();
       if((u0.sheets||[]).length<=1){hoToast('至少要保留一份');break;}
@@ -973,8 +1080,8 @@ function hoOnSync(){
   if(!HO.root)return;
   var ta=document.getElementById('hoNote');
   var typing=document.activeElement&&/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
-  if((ta&&ta.dataset.dirty==='1')||typing||HO.m||HO.vform||HO.page||HO.picker||HO.edit)return; // 使用者正在操作就不打斷
-  hoRefreshPatients();hoRender();
+  if((ta&&ta.dataset.dirty==='1')||typing||HO.m||HO.page||HO.picker||HO.edit)return; // 使用者正在操作就不打斷
+  hoRender();
 }
 
 /* ───────── 系統管理：交班單使用者（新增／刪除） ───────── */
@@ -1014,4 +1121,104 @@ function hoAdminDelUser(i){
     if(localStorage.getItem(HO_CUR_USER)===n)localStorage.removeItem(HO_CUR_USER);
     hoAdminUsersRender();
   },'刪除');
+}
+
+/* ───────── 更換床號／指定床號：把整份資料搬到另一張床 ───────── */
+function hoMoveTo(target){
+  var e=hoCur();if(!e||!target)return;
+  if(String(e.pid)===String(target)){hoCloseModal();return;}
+  var dat=hoAllData(),tgt=dat[target];
+  var go=function(){
+    hoSheet(function(x,u,sh){
+      if(!sh.data)sh.data={};
+      var d=sh.data[e.pid]||{};
+      sh.data[target]=d;delete sh.data[e.pid];
+      sh.roster=sh.roster.filter(function(z){return String(z.pid)!==String(e.pid)&&String(z.pid)!==String(target);});
+      sh.roster.push({pid:target});
+    });
+    HO.cur=target;HO.m=null;hoRender();hoToast('已搬到 '+target);
+  };
+  if(hoHasContent(tgt)){
+    showConfirm(target+' 已經有資料，搬過去會覆蓋掉。確定嗎？',function(ok){if(ok)go();},'覆蓋');
+  } else go();
+}
+
+/* ───────── 監測：點選後直接把項目加到「交班內容」最上面 ───────── */
+// k＝按鈕代號；direct＝點一下直接加入；opts＝需要先選的項目（點到就加入，視窗不關，可連續點）
+var HO_MON=[
+  {k:'wt',t:'體重',direct:{key:'體重',line:'體重:__Kg'}},
+  {k:'bg',t:'血糖',hint:'選要測血糖的時間，點到就加入。醫師指定別的時間請選「其他時間」。',
+    opts:[{v:'6',t:'6'},{v:'10',t:'10'},{v:'15',t:'15'},{v:'21',t:'21'}]},
+  {k:'io',t:'I/O',direct:{key:'I/O',line:'I/O:__/__'}},
+  {k:'uo',t:'U/O',direct:{key:'U/O',line:'U/O:__'}},
+  {k:'hip',t:'臀圍',hint:'選左或右，點到就加入。',opts:[{v:'左',t:'左'},{v:'右',t:'右'}],key:function(v){return v+'臀';},line:function(v){return v+'臀:__cm';}},
+  {k:'arm',t:'臂圍',hint:'選左或右，點到就加入。',opts:[{v:'左',t:'左'},{v:'右',t:'右'}],key:function(v){return v+'臂';},line:function(v){return v+'臂:__cm';}},
+  {k:'waist',t:'腰圍',direct:{key:'腰圍',line:'腰圍:__cm'}},
+  {k:'drain',t:'引流',rep:true,hint:'選引流管的種類，點一次加一行；同一種有好幾條就多點幾次。',opts:[{v:'pigtail',t:'pigtail'},{v:'胸管',t:'胸管'},{v:'H/V',t:'H/V'},{v:'J-P',t:'J-P'}],key:function(v){return v;},line:function(v){return v+':__ml';}},
+  {k:'stool',t:'大便',direct:{key:'大便',line:'大便:__'}}
+];
+// 交班內容最上面那一段「監測行」的辨識（新加入的排在它們後面，維持點選順序）
+var HO_MON_LEAD=/^(體重|血糖|I\/O|U\/O|[左右][臀臂]|腰圍|大便|pigtail|胸管|H\/V|J-P)/;
+function hoMonOpen(k){
+  var cfg=HO_MON.find(function(x){return x.k===k;});if(!cfg||!HO.cur)return;
+  if(cfg.direct){hoMonInsert(cfg.direct.key,cfg.direct.line);return;}
+  HO.mFresh=true;HO.m={type:'mon',k:k,other:false,done:{}};hoRenderModal();hoRenderFab();
+}
+function hoMonGo(k,v){
+  var cfg=HO_MON.find(function(x){return x.k===k;});if(!cfg||!HO.m||HO.m.type!=='mon')return;
+  var ok;
+  if(k==='bg')ok=hoMonBg(v);
+  else ok=hoMonInsert(cfg.key(v),cfg.line(v),cfg.rep);
+  if(ok!==false){HO.m.done[v]=(HO.m.done[v]||0)+1;hoRenderModal();}
+}
+// 回傳 false＝沒有新增（已經有了）
+function hoMonInsert(key,line,rep){
+  hoFlushNote();
+  var d=hoD(HO.cur),lines=d.note?String(d.note).split('\n'):[];
+  if(!rep&&lines.some(function(l){return l.indexOf(key)===0;})){hoToast('交班內容已經有「'+key+'」了');return false;}
+  var at=0;while(at<lines.length&&HO_MON_LEAD.test(lines[at]))at++;
+  lines.splice(at,0,line);
+  hoPatch(HO.cur,{note:lines.join('\n')});
+  hoRenderBody();hoToast('已加入：'+line);
+  return true;
+}
+// 血糖：第一個時間 → 「血糖6:__」；再點別的時間 → 接在同一行「血糖6:__15:__」
+function hoMonBg(h){
+  hoFlushNote();
+  var d=hoD(HO.cur),lines=d.note?String(d.note).split('\n'):[];
+  var idx=lines.findIndex(function(l){return l.indexOf('血糖')===0;});
+  if(idx>=0){
+    if(new RegExp('(^|[^0-9])'+h+':').test(lines[idx].slice(2))){hoToast('血糖 '+h+' 點已經加過了');return false;}
+    lines[idx]+=h+':__';
+  } else {
+    var at=0;while(at<lines.length&&HO_MON_LEAD.test(lines[at]))at++;
+    lines.splice(at,0,'血糖'+h+':__');
+  }
+  hoPatch(HO.cur,{note:lines.join('\n')});
+  hoRenderBody();hoToast('已加入血糖 '+h+' 點');
+  return true;
+}
+// 跳到下一個 __ 並選取，直接輸入數字就會取代
+function hoJump(){
+  var ta=document.getElementById('hoNote');if(!ta)return;
+  var v=ta.value,from=(document.activeElement===ta)?ta.selectionEnd:0;
+  var i=v.indexOf('__',from);if(i<0)i=v.indexOf('__',0);
+  if(i<0){hoToast('沒有空格了');return;}
+  ta.focus();ta.setSelectionRange(i,i+2);HO.lastField=ta;HO.lastSel=[i,i+2];
+}
+// 舊版「體重／血糖／I/O」紀錄 → 轉成交班內容裡的文字，不遺失
+function hoMigrateVitals(){
+  var d0=hoAllData(),need=Object.keys(d0).some(function(k){return d0[k]&&d0[k].vitals&&d0[k].vitals.length;});
+  if(!need)return;
+  hoSheet(function(x,u,sh){
+    Object.keys(sh.data||{}).forEach(function(k){
+      var d=sh.data[k];if(!d||!d.vitals||!d.vitals.length)return;
+      var ls_=d.vitals.map(function(v){
+        if(v.type==='wt')return '體重:'+v.val+'Kg（'+v.t+'）';
+        if(v.type==='bg')return '血糖:'+v.val+'（'+v.t+'）';
+        return 'I/O:'+(v.io==='O'?'/'+v.val:v.val+'/')+(v.way?'（'+v.way+'）':'');
+      });
+      d.note=ls_.join('\n')+(d.note?'\n'+d.note:'');delete d.vitals;
+    });
+  });
 }

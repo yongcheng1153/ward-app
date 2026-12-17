@@ -121,7 +121,14 @@
 .ho-pt span{font-size:13px;color:#64748b;font-weight:600;margin-left:8px}
 .ho-paint{display:flex;align-items:center;gap:6px;font-size:14px;color:#475569;font-weight:600;min-height:40px}
 .ho-paint input{width:20px;height:20px}
-.ho-pg{flex:1;overflow-y:auto;display:grid;grid-template-columns:repeat(3,1fr);gap:10px;padding:12px;align-content:start}
+.ho-pwrap{flex:1;overflow-y:auto;padding:12px;-webkit-overflow-scrolling:touch}
+.ho-pnote{max-width:560px;margin:0 auto 10px;font-size:13px;color:#64748b;line-height:1.5}
+.ho-pg{max-width:560px;margin:0 auto;display:grid;grid-template-columns:repeat(2,1fr);gap:10px;align-content:start}
+.ho-ptitle{grid-column:1/-1;font-size:13px;font-weight:700;color:#64748b;margin-top:8px}
+.ho-pc.empty{background:#f8fafc;border-style:dashed}
+.ho-pc.empty span{color:#94a3b8}
+.ho-pc.empty.on{background:#ecfeff;border-style:solid}
+.ho-tag-empty{background:#e0f2fe;color:#0369a1}
 .ho-pg.paint .ho-pc{touch-action:none}
 .ho-pc{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:72px;padding:8px 4px;background:#fff;border:2px solid #e2e8f0;border-radius:14px;user-select:none;-webkit-user-select:none;cursor:pointer}
 .ho-pc b{font-size:16px;color:#334155;pointer-events:none}
@@ -135,7 +142,10 @@
 /* 設定視窗（底部彈出） */
 .ho-modal-wrap{position:absolute;inset:0;z-index:40}
 .ho-mback{position:absolute;inset:0;background:rgba(15,23,42,.5)}
-.ho-sheet{position:absolute;left:0;right:0;bottom:0;max-height:88%;background:#fff;border-radius:22px 22px 0 0;display:flex;flex-direction:column;animation:hoSlideU .25s cubic-bezier(.16,1,.3,1);max-width:560px;margin:0 auto}
+.ho-sheet{position:absolute;left:0;right:0;bottom:0;max-height:88%;background:#fff;border-radius:22px 22px 0 0;display:flex;flex-direction:column;max-width:560px;margin:0 auto}
+.ho-sheet.ho-anim{animation:hoSlideU .25s cubic-bezier(.16,1,.3,1)}
+/* 內容多寡會變的視窗固定高度，點選項目時外框不會跳動 */
+.ho-sheet-o2,.ho-sheet-rest{height:min(88%,620px)}
 @keyframes hoSlideU{from{transform:translateY(100%)}to{transform:translateY(0)}}
 .ho-mh{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;padding:8px 8px 8px 20px;font-size:18px}
 .ho-mb{flex:1;overflow-y:auto;padding:4px 20px 12px}
@@ -216,3 +226,94 @@
 #hoPhraseBody .ho-btn-d{color:#dc2626;border-color:#fecaca}
 #hoPhraseBody .ho-x{border:none;background:none;cursor:pointer;color:#94a3b8}
 #hoPhraseBody .ho-el{display:flex;flex-direction:column;gap:3px;font-size:12px;color:#64748b;margin:6px 0}
+
+/* 使用者名單：一列 5 個 */
+.ho-ugrid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.ho-un{min-height:46px;padding:0 4px;border:1px solid #cbd5e1;border-radius:12px;background:#fff;font-size:16px;font-weight:700;color:#0f172a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ho-un:active{background:#f1f5f9}
+.ho-un.on{background:#0e7490;border-color:#0e7490;color:#fff}
+
+/* 與 A 組斷開後：自己填基本資料、對不上床位的病人 */
+.ho-bedrow{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.ho-bedrow span{font-size:12px;color:#94a3b8;font-weight:600}
+.ho-bedrow b{flex:1;font-size:19px;color:#0e7490}
+.ho-binputs{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+.ho-binputs label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:#64748b;font-weight:600;min-width:0}
+.ho-binputs .ho-in{height:46px;font-size:17px}
+.ho-bwide{grid-column:1/-1}
+.ho-warn-a{display:flex;gap:8px;margin-top:8px}
+.ho-dgroup{font-size:12px;font-weight:800;color:#b45309;padding:12px 12px 4px}
+.ho-tag-orphan{background:#fef3c7;color:#b45309}
+.ho-bgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.ho-bgrid .ho-o{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;min-height:54px;padding:4px;font-size:15px}
+.ho-bgrid .ho-o small{font-size:11px;font-weight:600;opacity:.75;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-height:13px}
+.ho-bgrid .ho-in-r:not(.on){border-color:#67b6c9;background:#f0fdff}
+
+.ho-t-nurse{grid-column:1/-1;background:#f0fdf4;border-color:#bbf7d0}
+.ho-t-nurse .ho-tl{color:#15803d}
+.ho-none{font-style:normal;color:#94a3b8;font-weight:700}
+
+/* 基本資料：兩行排版（床號 GCS 氧氣 看護／約束） */
+.ho-brow{display:grid;grid-template-columns:auto auto minmax(0,1fr) minmax(0,1fr);gap:6px;margin-bottom:6px;align-items:stretch}
+.ho-brow .ho-tile{min-height:52px;padding:6px 8px;gap:1px;border-radius:10px;min-width:0}
+.ho-brow .ho-tl{font-size:10px}
+.ho-brow .ho-tv{font-size:14px;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ho-brow .ho-t-nurse{grid-column:auto}
+.ho-bed{display:flex;align-items:center;justify-content:center;gap:4px;min-width:60px;padding:0 8px;border:1px solid #a5e4f0;border-radius:10px;background:#ecfeff;color:#0e7490}
+.ho-bed b{font-size:16px;white-space:nowrap}
+.ho-bed i{font-style:normal;font-size:12px;opacity:.6}
+.ho-rest-row{width:100%;min-height:44px;padding:6px 10px;flex-direction:row;align-items:center;gap:10px}
+.ho-rest-row .ho-tv{font-size:15px}
+.ho-tiles{margin:0}
+
+/* 監測 */
+.ho-mgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.ho-mbtn{min-height:48px;border:1px solid #cbd5e1;border-radius:12px;background:#fff;font-size:16px;font-weight:700;color:#0f172a}
+.ho-mbtn:active{background:#ecfeff;border-color:#0e7490}
+.ho-hgrid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+.ho-hgrid .ho-o{min-width:0;padding:0}
+.ho-sheet-mon-bg{height:min(90%,660px)}
+.ho-jumprow{margin-bottom:8px}
+
+/* 轉盤式片語選單 */
+.ho-wheel{left:0;top:0;right:0;bottom:0;background:none;border:none;box-shadow:none;border-radius:0;overflow:hidden;pointer-events:none;z-index:26}
+.ho-wheel>*{pointer-events:auto}
+.ho-wback{position:absolute;inset:0;background:rgba(15,23,42,.16)}
+.ho-wdisc{position:absolute;border-radius:50%;background:radial-gradient(circle at 100% 50%,rgba(15,23,42,.95),rgba(30,41,59,.9));box-shadow:-6px 0 30px rgba(0,0,0,.35)}
+.ho-whit{background:none;box-shadow:none;touch-action:none;user-select:none;-webkit-user-select:none}
+.ho-wdial{position:absolute;right:0;width:0;height:0;transform-origin:0 0;pointer-events:none;will-change:transform}
+.ho-wdial.fd{animation:hoWf .2s}
+@keyframes hoWf{from{opacity:0}to{opacity:1}}
+.ho-wdial *{pointer-events:none}
+.ho-wi{position:absolute;top:-22px;height:44px;box-sizing:border-box;padding-left:24px;transform-origin:100% 50%;display:flex;align-items:center;color:#e2e8f0;font-size:16px;font-weight:600;white-space:nowrap}
+.ho-wi span{display:block;overflow:hidden;text-overflow:ellipsis}
+.ho-wi.on{color:#facc15;font-weight:800;font-size:18px}
+.ho-wt{position:absolute;top:-1px;height:2px;transform-origin:100% 50%}
+.ho-wt::before{content:'';position:absolute;left:0;top:0;width:7px;height:2px;background:rgba(226,232,240,.45)}
+.ho-wt.mj::before{width:13px;background:rgba(226,232,240,.9)}
+.ho-wptr{position:absolute;width:0;height:0;border-left:13px solid #facc15;border-top:8px solid transparent;border-bottom:8px solid transparent;pointer-events:none}
+.ho-wbub{position:absolute;transform:translateY(-50%);background:#fff;border-radius:12px;padding:10px 12px;box-shadow:0 6px 22px rgba(15,23,42,.3);font-size:13px;color:#334155;line-height:1.5;max-height:230px;overflow:hidden;pointer-events:none}
+.ho-wbub b{display:block;color:#0e7490;font-size:15px;margin-bottom:2px}
+.ho-wbub em{display:block;margin-top:6px;font-style:normal;font-size:11px;color:#94a3b8}
+.ho-wbar{position:absolute;right:12px;display:flex;gap:8px;align-items:center}
+.ho-wbar.top{top:calc(12px + env(safe-area-inset-top))}
+.ho-wbar.bot{bottom:calc(18px + env(safe-area-inset-bottom))}
+.ho-wpill{height:38px;padding:0 14px;display:inline-flex;align-items:center;border-radius:19px;border:none;background:#fff;color:#0e7490;font-size:14px;font-weight:800;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.ho-wx{width:38px;height:38px;border-radius:50%;border:none;background:#fff;color:#64748b;font-size:16px;box-shadow:0 2px 8px rgba(0,0,0,.25)}
+.ho-mnv{margin-left:auto;margin-right:2px;border:none;background:#ecfeff;color:#0e7490;font-weight:700;font-size:13px;border-radius:8px;padding:7px 10px}
+
+/* 符號列 */
+.ho-symrow{display:flex;gap:6px;overflow-x:auto;margin-bottom:8px;padding-bottom:2px;-webkit-overflow-scrolling:touch;scrollbar-width:none}
+.ho-symrow::-webkit-scrollbar{display:none}
+.ho-sym{flex:0 0 auto;min-width:42px;height:42px;padding:0 10px;border-radius:10px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-size:18px;font-weight:700;touch-action:manipulation}
+.ho-sym:active{background:#ecfeff}
+.ho-sym-j{font-size:14px;color:#0e7490;background:#ecfeff;border-color:#a5f3fc}
+.ho-sym-e{color:#64748b;font-size:16px;background:#f8fafc}
+.ho-sheet-sym{height:min(78%,520px)}
+.ho-symed{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.ho-syme{display:flex;align-items:center;justify-content:space-between;min-height:46px;padding:0 6px 0 14px;border:1px solid #e2e8f0;border-radius:10px;background:#fff}
+.ho-syme b{font-size:18px}
+.ho-syme span{display:flex;gap:2px}
+.ho-syme button{width:38px;height:38px;border:none;background:none;color:#64748b;font-size:14px}
+.ho-symadd{display:flex;gap:8px;margin-top:12px}
+.ho-symadd input{flex:1;min-width:0;height:44px;font-size:16px}
