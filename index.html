@@ -1,0 +1,878 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>A1病房管理系統</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<link rel="stylesheet" href="style.css?v=1">
+<script src="vendor/docx.iife.js?v=1"></script>
+<!-- Firebase SDK (module) -->
+<script type="module">
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
+import { getDatabase, ref, set, get, onValue, remove } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-database.js';
+import { getAuth, signInAnonymously } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
+
+// Firebase 網頁設定（這些欄位本來就設計成可公開，真正的保護是資料庫規則）
+const app = initializeApp({
+  apiKey: "AIzaSyBYHqwgJ8iqj0RQCmicYAXshzTshRvyjAc",
+  authDomain: "a1wardsystem.firebaseapp.com",
+  databaseURL: "https://a1wardsystem-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "a1wardsystem",
+  storageBucket: "a1wardsystem.firebasestorage.app",
+  messagingSenderId: "819258489861",
+  appId: "1:819258489861:web:598cf0e12723a4f257b06c"
+});
+const db = getDatabase(app);
+const auth = getAuth(app);
+
+// 匿名登入：所有資料庫讀寫都會等這一步完成才送出。
+// 登入失敗時不會卡死系統（規則尚未收緊時仍可連線；規則收緊後會自動退回本機資料）
+const authReady = (async ()=>{
+  try{
+    if(!auth.currentUser) await signInAnonymously(auth);
+    console.log('[FB] 匿名登入成功');
+    return true;
+  }catch(e){
+    console.warn('[FB] 匿名登入失敗', e);
+    return false;
+  }
+})();
+
+// 所有 key 都上雲（包含密碼）
+const LOCAL_ONLY = new Set([]);
+
+// 初始：從 Firebase 拉所有資料存回 localStorage
+async function pullAll(){
+  try{
+    const snap = await get(ref(db,'ward'));
+    if(snap.exists()){
+      Object.entries(snap.val()).forEach(([k,v])=>{
+        localStorage.setItem(k, typeof v==='string'?v:JSON.stringify(v));
+      });
+    }
+    console.log('[FB] 初始同步完成');
+  }catch(e){ console.warn('[FB] 初始同步失敗，使用本機',e); }
+}
+
+// 即時監聽：其他裝置寫入時同步到本機並觸發 re-render
+function watch(){
+  onValue(ref(db,'ward'),(snap)=>{
+    if(!snap.exists()) return;
+    let changed=false;
+    Object.entries(snap.val()).forEach(([k,v])=>{
+      const str=typeof v==='string'?v:JSON.stringify(v);
+      if(localStorage.getItem(k)!==str){ localStorage.setItem(k,str); changed=true; }
+    });
+    if(changed && typeof window._fbOnSync==='function') window._fbOnSync();
+  },(err)=>{
+    console.warn('[FB] 即時監聽失敗（可能是權限不足）',err);
+    window._fbFailed=true; _fbNotify();
+  });
+}
+
+// 暴露寫入 / 刪除方法（追蹤同步狀態：pending筆數 + 是否有失敗）
+window._fbPending = 0;
+window._fbFailed = false;
+function _fbNotify(){ if(typeof window._onFbSyncStatusChange==='function') window._onFbSyncStatusChange(); }
+window._fbSet = (k,v)=>{
+  if(LOCAL_ONLY.has(k)) return;
+  window._fbPending++; _fbNotify();
+  authReady.then(()=>set(ref(db,'ward/'+k), v)).then(()=>{
+    window._fbPending=Math.max(0,window._fbPending-1); _fbNotify();
+  }).catch(e=>{
+    console.warn('[FB] 寫入失敗',k,e);
+    window._fbPending=Math.max(0,window._fbPending-1); window._fbFailed=true; _fbNotify();
+  });
+};
+window._fbRemove = (k)=>{
+  if(LOCAL_ONLY.has(k)) return;
+  window._fbPending++; _fbNotify();
+  authReady.then(()=>remove(ref(db,'ward/'+k))).then(()=>{
+    window._fbPending=Math.max(0,window._fbPending-1); _fbNotify();
+  }).catch(e=>{
+    console.warn('[FB] 刪除失敗',k,e);
+    window._fbPending=Math.max(0,window._fbPending-1); window._fbFailed=true; _fbNotify();
+  });
+};
+// 即時讀取單一 key（用於登入驗證）
+window._fbGet = (k, cb)=>{
+  authReady.then(()=>get(ref(db,'ward/'+k))).then(snap=>{
+    cb(snap.exists()?snap.val():null);
+  }).catch(()=>cb(null));
+};
+
+// 啟動：先匿名登入，再拉資料
+authReady.then(()=>pullAll()).then(()=>{
+  watch();
+  window._fbReady=true;
+  document.dispatchEvent(new Event('firebase-ready'));
+});
+</script>
+</head>
+<body>
+<div id="login-screen">
+  <div class="login-card">
+    <div class="login-icon">🏥</div>
+    <h1>A1病房管理系統</h1>
+    <p>請輸入本月通行暗號</p>
+    <input class="login-input" type="password" id="passInput" placeholder="••••••" maxlength="20">
+    <button class="login-btn" onclick="doLogin()">進入系統</button>
+    <div class="login-error" id="loginError"></div>
+    <div style="margin-top:14px;">
+      <button onclick="showForgotPass()" style="background:none;border:none;color:#94a3b8;font-size:12px;cursor:pointer;text-decoration:underline;">忘記暗號？</button>
+    </div>
+    <div id="forgotArea" style="display:none;margin-top:12px;border-top:1px solid #e2e8f0;padding-top:12px;">
+      <p style="font-size:12px;color:#64748b;margin-bottom:8px;">請輸入管理者密碼以查看暗號</p>
+      <input class="login-input" type="password" id="adminPassInput" placeholder="管理者密碼" maxlength="30" style="font-size:14px;letter-spacing:1px;">
+      <button class="login-btn" onclick="doAdminLogin()" style="margin-top:8px;">確認</button>
+      <div class="login-error" id="adminLoginError"></div>
+    </div>
+  </div>
+</div>
+<div id="app">
+  <div class="topbar">
+    <div class="topbar-left"><span style="font-size:20px;">🏥</span><span class="topbar-title">A1病房管理系統</span><span class="topbar-month" id="topbarMonth"></span></div>
+    <div class="topbar-right"><span id="fbSyncBadge" style="display:none;align-items:center;gap:5px;font-size:12px;padding:4px 10px;border-radius:12px;margin-right:8px;white-space:nowrap;"></span><button id="back-to-home-btn" onclick="showHome()" style="display:none;background:#fff;border:1px solid var(--border);border-radius:8px;padding:6px 14px;font-size:13px;color:var(--text);cursor:pointer;margin-right:8px;">← 主選單</button><button class="btn btn-danger" onclick="doLogout()">登出</button></div>
+  </div>
+  <!-- ── 主選單 ── -->
+  <div id="home-screen-app" style="min-height:calc(100vh - 56px);display:flex;align-items:center;justify-content:center;background:var(--bg);">
+    <div style="width:min(820px,95vw);">
+      <div style="text-align:center;margin-bottom:36px;">
+        <div style="font-size:36px;margin-bottom:8px;">🏥</div>
+        <div style="font-size:22px;font-weight:800;color:var(--text);">A1病房管理系統</div>
+        <div id="homeMonthLabel" style="font-size:13px;color:var(--text-muted);margin-top:4px;"></div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:16px;">
+        <div onclick="showModule('form')" style="background:#fff;border:2px solid var(--border);border-radius:14px;padding:28px 12px;text-align:center;cursor:pointer;transition:box-shadow .2s,border-color .2s;" onmouseover="this.style.boxShadow='0 6px 20px rgba(14,116,144,.2)';this.style.borderColor='#0e7490'" onmouseout="this.style.boxShadow='';this.style.borderColor='var(--border)'">
+          <div style="font-size:36px;margin-bottom:10px;">📋</div>
+          <div style="font-size:15px;font-weight:700;color:#0e7490;margin-bottom:4px;">表單更新</div>
+          <div style="font-size:11px;color:var(--text-muted);">A組 / B組</div>
+        </div>
+        <div onclick="showModule('report')" style="background:#fff;border:2px solid var(--border);border-radius:14px;padding:28px 12px;text-align:center;cursor:pointer;transition:box-shadow .2s,border-color .2s;" onmouseover="this.style.boxShadow='0 6px 20px rgba(14,116,144,.2)';this.style.borderColor='#0e7490'" onmouseout="this.style.boxShadow='';this.style.borderColor='var(--border)'">
+          <div style="font-size:36px;margin-bottom:10px;">🌅</div>
+          <div style="font-size:15px;font-weight:700;color:#0e7490;">晨會</div>
+        </div>
+        <div onclick="showModule('stats')" style="background:#fff;border:2px solid var(--border);border-radius:14px;padding:28px 12px;text-align:center;cursor:pointer;transition:box-shadow .2s,border-color .2s;" onmouseover="this.style.boxShadow='0 6px 20px rgba(14,116,144,.2)';this.style.borderColor='#0e7490'" onmouseout="this.style.boxShadow='';this.style.borderColor='var(--border)'">
+          <div style="font-size:36px;margin-bottom:10px;">📊</div>
+          <div style="font-size:15px;font-weight:700;color:#0e7490;">報表形成專區</div>
+        </div>
+        <div onclick="showModule('clinical')" style="background:#fff;border:2px solid var(--border);border-radius:14px;padding:28px 12px;text-align:center;cursor:pointer;transition:box-shadow .2s,border-color .2s;" onmouseover="this.style.boxShadow='0 6px 20px rgba(14,116,144,.15)';this.style.borderColor='#0e7490'" onmouseout="this.style.boxShadow='';this.style.borderColor='var(--border)'">
+          <div style="font-size:36px;margin-bottom:10px;">🩺</div>
+          <div style="font-size:15px;font-weight:700;color:#0e7490;">臨床區</div>
+          <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">交班單／紀錄／計價</div>
+        </div>
+        <div onclick="window.open('https://docs.google.com/document/d/1PaHa5MZfQYWUAg-4jZeoKjvNNhhmWcNN/edit?usp=drive_link&ouid=100090754571252397683&rtpof=true&sd=true','_blank')" style="background:#fff;border:2px solid var(--border);border-radius:14px;padding:28px 12px;text-align:center;cursor:pointer;transition:box-shadow .2s,border-color .2s;" onmouseover="this.style.boxShadow='0 6px 20px rgba(14,116,144,.2)';this.style.borderColor='#0e7490'" onmouseout="this.style.boxShadow='';this.style.borderColor='var(--border)'">
+          <div style="font-size:36px;margin-bottom:10px;">🩹</div>
+          <div style="font-size:15px;font-weight:700;color:#0e7490;">傷口換藥清單</div>
+          <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">開啟 Google Docs</div>
+        </div>
+        <div onclick="showModule('admin')" style="background:#fff;border:2px solid var(--border);border-radius:14px;padding:28px 12px;text-align:center;cursor:pointer;transition:box-shadow .2s,border-color .2s;" onmouseover="this.style.boxShadow='0 6px 20px rgba(14,116,144,.2)';this.style.borderColor='#0e7490'" onmouseout="this.style.boxShadow='';this.style.borderColor='var(--border)'">
+          <div style="font-size:36px;margin-bottom:10px;">⚙️</div>
+          <div style="font-size:15px;font-weight:700;color:#0e7490;">管理</div>
+          <div style="font-size:11px;color:#dc2626;margin-top:4px;">⚠️ 記得換月份</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── 表單更新模組 ── -->
+  <div id="module-form" style="display:none;">
+  
+  <div class="tab-nav">
+    <button class="tab-btn active" onclick="showTab('a')" id="tab-a">A組</button>
+    <button class="tab-btn" onclick="showTab('b')" id="tab-b">B組</button>
+  </div>
+  <div class="content" id="pane-a" style="padding:0;">
+    <div style="position:sticky;top:100px;z-index:88;background:var(--bg);padding:12px 20px 8px;border-bottom:1px solid var(--border);box-shadow:0 2px 6px rgba(0,0,0,.06);">
+      <div style="display:flex;gap:10px;align-items:stretch;margin-bottom:8px;flex-wrap:wrap;">
+        <div class="stats-row" id="aStats" style="margin-bottom:0;flex:0 1 auto;"></div>
+        <div id="aAnnouncementBoard" style="flex:1;min-width:220px;"></div>
+      </div>
+      <div class="toolbar" style="margin-bottom:0;">
+        <button class="btn btn-primary" onclick="openAddPatient()">＋ 新增病人</button>
+        <button class="btn" onclick="openNurseList()" style="background:#f0fdf4;border-color:#86efac;color:#15803d;font-weight:600;">👩‍⚕️ 看護一覽表</button>
+        <input class="search-input" placeholder="搜尋床號 / 姓名..." id="searchA" oninput="renderA()">
+        <label style="display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer;"><input type="checkbox" id="showDischarged" onchange="renderA()" checked> 顯示已出院</label>
+      </div>
+    </div>
+    <div style="padding:12px 20px;">
+    <div class="table-wrap" style="overflow:visible;">
+      <table>
+        <thead><tr>
+          <th style="position:sticky;top:var(--a-header-top,190px);z-index:20;">床號</th>
+          <th style="position:sticky;top:var(--a-header-top,190px);z-index:20;">病例號</th>
+          <th style="position:sticky;top:var(--a-header-top,190px);z-index:20;">姓名</th>
+          <th style="position:sticky;top:var(--a-header-top,190px);z-index:20;">入院日期</th>
+          <th style="position:sticky;top:var(--a-header-top,190px);z-index:20;">入A1日期</th>
+          <th style="position:sticky;top:var(--a-header-top,190px);z-index:20;">性別</th>
+          <th style="position:sticky;top:var(--a-header-top,190px);z-index:20;">出生年</th>
+          <th style="position:sticky;top:var(--a-header-top,190px);z-index:20;">診斷</th>
+          <th style="position:sticky;top:var(--a-header-top,190px);z-index:20;">主治醫師</th>
+          <th style="position:sticky;top:var(--a-header-top,190px);z-index:20;">看護</th>
+          <th style="position:sticky;top:var(--a-header-top,190px);z-index:20;">來自</th>
+          <th style="position:sticky;top:var(--a-header-top,190px);z-index:20;">高跌</th>
+          <th style="position:sticky;top:var(--a-header-top,190px);z-index:20;">DNR</th>
+          <th style="position:sticky;top:var(--a-header-top,190px);z-index:20;">隔離</th>
+          <th style="position:sticky;top:var(--a-header-top,190px);z-index:20;">約束</th>
+          <th style="position:sticky;top:var(--a-header-top,190px);z-index:20;">壓瘡</th>
+          <th style="position:sticky;top:var(--a-header-top,190px);z-index:20;">出服</th>
+          <th style="position:sticky;top:var(--a-header-top,190px);z-index:20;">出院日期</th>
+          <th style="position:sticky;top:var(--a-header-top,190px);z-index:20;">操作</th>
+        </tr></thead>
+        <tbody id="tableA"></tbody>
+      </table>
+    </div>
+    </div>
+  </div>
+  <div id="pane-b" style="display:none;">
+    <!-- B GROUP SUB TABS -->
+    <div style="display:flex;gap:12px;align-items:stretch;background:#fff;border-bottom:1px solid var(--border);padding:6px 20px;position:sticky;top:104px;z-index:89;box-shadow:0 1px 3px rgba(0,0,0,.06);flex-wrap:wrap;">
+      <div style="display:flex;flex-direction:column;gap:2px;flex:0 0 auto;">
+        <div style="display:flex;gap:4px;">
+          <button class="b-tab-btn active" onclick="showBTab('overview')" id="btab-overview">📋 病人概況</button>
+          <button class="b-tab-btn" onclick="showBTab('daily')" id="btab-daily">📊 當日統計</button>
+        </div>
+        <div style="display:flex;gap:4px;flex-wrap:wrap;">
+          <button class="b-tab-btn" onclick="showBTab('tube')" id="btab-tube">🔬 管路</button>
+          <button class="b-tab-btn" onclick="showBTab('ncku')" id="btab-ncku">🏥 成大病人</button>
+          <button class="b-tab-btn" onclick="showBTab('caregiver')" id="btab-caregiver">👤 照服員</button>
+          <button class="b-tab-btn" onclick="showBTab('dept')" id="btab-dept">🏷️ 科別人數</button>
+          <button class="b-tab-btn" onclick="showBTab('nursing')" id="btab-nursing">⏱️ 護理時數</button>
+          <button class="b-tab-btn" onclick="showBTab('pslot')" id="btab-pslot">📁 P槽照顧者名單</button>
+        </div>
+      </div>
+      <div id="bAnnouncementBoard" style="flex:1;min-width:220px;"></div>
+    </div>
+
+    <!-- OVERVIEW -->
+    <div class="content" id="bpane-overview">
+      <div class="toolbar">
+        <div style="font-size:12px;color:var(--text-muted);">🔴 紅底＝新病人資料未填完整</div>
+      </div>
+      <div class="table-wrap">
+        <table id="bTable">
+          <thead><tr>
+            <th style="min-width:70px;">床號</th>
+            <th style="width:44px;">新病人</th>
+            <th style="min-width:110px;">入院日期</th>
+            <th style="min-width:160px;">管路</th>
+            <th style="min-width:80px;">病床別</th>
+            <th style="min-width:70px;">來源</th>
+            <th style="min-width:120px;">看護</th>
+            <th style="min-width:110px;">主治醫師</th>
+            <th style="min-width:110px;">安置所</th>
+            <th style="min-width:100px;">操作</th>
+          </tr></thead>
+          <tbody id="bTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- DAILY STATS -->
+    <div class="content" id="bpane-daily" style="display:none;">
+      <div style="background:#fff;border:1px solid var(--border);border-radius:var(--radius);padding:14px 16px;margin-bottom:14px;display:flex;align-items:center;gap:12px;box-shadow:var(--shadow);">
+        <span style="font-size:13px;font-weight:600;color:var(--text-muted);">轉移日期：</span>
+        <select id="b_transfer_day" style="padding:8px 12px;border:1px solid var(--border);border-radius:var(--radius);font-size:13px;outline:none;width:80px;"><option value="">日</option></select>
+        <button class="btn btn-primary" onclick="doTransfer()">📤 資料轉移</button>
+        <span style="font-size:12px;color:var(--text-muted);margin-left:auto;">確認當日統計無誤後再轉移</span>
+      </div>
+      <div style="margin-bottom:12px;display:flex;align-items:center;gap:10px;">
+        <span style="font-size:15px;font-weight:700;">當日統計</span>
+        <span style="font-size:12px;color:var(--text-muted);">（即時計算，未轉移前僅供確認）</span>
+      </div>
+      <div id="bDailyStats"></div>
+    </div>
+
+    <!-- TUBE LOG -->
+    <div class="content" id="bpane-tube" style="display:none;">
+      <div id="bTubeLog">
+        <div style="text-align:center;padding:40px;color:var(--text-muted);">尚無轉移資料</div>
+      </div>
+    </div>
+
+    <!-- NCKU -->
+    <div class="content" id="bpane-ncku" style="display:none;">
+      <div id="bNckuLog"><div style="text-align:center;padding:40px;color:var(--text-muted);">尚無轉移資料</div></div>
+    </div>
+
+    <!-- CAREGIVER -->
+    <div class="content" id="bpane-caregiver" style="display:none;">
+      <div id="bCaregiverLog"><div style="text-align:center;padding:40px;color:var(--text-muted);">尚無轉移資料</div></div>
+    </div>
+
+    <!-- DEPT -->
+    <div class="content" id="bpane-dept" style="display:none;">
+      <div id="bDeptLog"><div style="text-align:center;padding:40px;color:var(--text-muted);">尚無轉移資料</div></div>
+    </div>
+
+    <!-- NURSING -->
+    <div id="bpane-nursing" style="display:none;">
+      <div class="content">
+        <div style="font-size:19px;font-weight:700;margin-bottom:12px;" id="nursingTitle">護理時數表</div>
+        <div id="nursingTableArea"></div>
+        <div class="nursing-summary" id="nursingSummary" style="display:none;">
+          <div style="font-size:14px;font-weight:700;margin-bottom:12px;border-bottom:1px solid var(--border);padding-bottom:8px;">月統計</div>
+          <div class="nursing-stat-row">
+            <div class="nursing-stat"><div class="nursing-stat-label">本月白班病人總數</div><div class="nursing-stat-value" id="ns_day">—</div></div>
+            <div class="nursing-stat"><div class="nursing-stat-label">估床率</div><div class="nursing-stat-value" id="ns_occ">—</div></div>
+          </div>
+          <div class="nursing-stat-row">
+            <div class="nursing-stat"><div class="nursing-stat-label">總本月小夜病人總數</div><div class="nursing-stat-value" id="ns_eve">—</div></div>
+            <div class="nursing-stat"><div class="nursing-stat-label">護理時數</div><div class="nursing-stat-value" id="ns_nhours">—</div></div>
+          </div>
+          <div class="nursing-stat-row">
+            <div class="nursing-stat"><div class="nursing-stat-label">本月大夜病人總數</div><div class="nursing-stat-value" id="ns_night">—</div></div>
+            <div class="nursing-stat"><div class="nursing-stat-label">護病比</div><div class="nursing-stat-value" id="ns_ratio">—</div></div>
+          </div>
+          <div class="nursing-stat-row">
+            <div class="nursing-stat"><div class="nursing-stat-label">本月三班病人總數</div><div class="nursing-stat-value" id="ns_total3">—</div></div>
+            <div class="nursing-stat"><div class="nursing-stat-label">當月天數</div><div class="nursing-stat-value" id="ns_days">—</div></div>
+          </div>
+          <div style="font-size:11px;color:var(--text-muted);margin-top:8px;padding-top:8px;border-top:1px solid var(--border);">
+            備註：<input id="ns_note" type="text" placeholder="備註..." style="width:300px;padding:4px 8px;border:1px solid var(--border);border-radius:4px;font-size:12px;outline:none;">
+          </div>
+        </div>
+      </div>
+    </div>
+    <!-- P槽照顧者名單 -->
+    <div id="bpane-pslot" style="display:none;">
+      <div class="content">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;flex-wrap:wrap;gap:10px;">
+          <div style="font-size:19px;font-weight:700;">📁 P槽照顧者名單</div>
+          <button class="btn btn-primary" onclick="copyPslotTable()">📋 複製整張表格</button>
+        </div>
+        <div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;">點擊「複製整張表格」後可直接貼到Excel或醫院指定檔案。此表格僅供複製，不需美化。</div>
+        <div class="table-wrap" style="overflow-x:auto;">
+          <table id="pslotTable" style="min-width:1000px;font-size:13px;">
+            <thead><tr style="background:#e0f2fe;">
+              <th>床號</th><th>入院日期</th><th>看護</th><th>照護模式</th><th>照顧班別</th><th>隸屬</th><th>開始日期</th><th></th><th>安置所</th><th>主治醫師</th><th>來源</th>
+            </tr></thead>
+            <tbody id="pslotTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+  <!-- ── 管理模組 ── -->
+  <div id="module-admin" style="display:none;padding:20px;">
+    <div style="max-width:900px;margin:0 auto;">
+      <div style="font-size:16px;font-weight:700;color:#0e7490;margin-bottom:16px;">⚙️ 系統管理</div>
+
+      <!-- 清單管理 折疊區塊 -->
+      <div style="border:2px solid #bae6fd;border-radius:12px;padding:16px;margin-bottom:14px;background:#f0f9ff;">
+        <div style="display:flex;align-items:center;justify-content:space-between;cursor:pointer;user-select:none;" onclick="toggleListManager()">
+          <div style="font-size:15px;font-weight:700;color:#0369a1;">📋 清單管理</div>
+          <span id="listManagerArrow" style="color:#0369a1;font-size:18px;">▸</span>
+        </div>
+        <div id="listManagerBody" style="display:none;margin-top:14px;">
+          <div class="accordion-item">
+            <button class="accordion-header" onclick="toggleAccordion(0)">
+              <span>👩‍⚕️ 看護選項清單</span>
+              <span class="accordion-arrow" id="accArrow0">▸</span>
+            </button>
+            <div class="accordion-body" id="accBody0" style="display:none;">
+<div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
+        <div>
+          <div style="font-size:12px;font-weight:700;color:var(--text-muted);margin-bottom:6px;">👤 姓名</div>
+          <div class="tag-editor" id="nurseTagEditor"></div>
+          <div class="tag-add-row"><input class="tag-add-input" id="nurseAddInput" placeholder="新增看護名稱" onkeydown="if(event.key==='Enter')addTag('nurse')"><button class="btn btn-primary btn-sm" onclick="addTag('nurse')">新增</button></div>
+        </div>
+        <div>
+          <div style="font-size:12px;font-weight:700;color:var(--text-muted);margin-bottom:6px;">🏷️ 照護模式</div>
+          <div class="tag-editor" id="careModeTagEditor"></div>
+          <div class="tag-add-row"><input class="tag-add-input" id="careModeAddInput" placeholder="新增模式" onkeydown="if(event.key==='Enter')addNurseSubTag('careMode')"><button class="btn btn-primary btn-sm" onclick="addNurseSubTag('careMode')">新增</button></div>
+        </div>
+        <div>
+          <div style="font-size:12px;font-weight:700;color:var(--text-muted);margin-bottom:6px;">🕐 照顧班別</div>
+          <div class="tag-editor" id="careShiftTagEditor"></div>
+          <div class="tag-add-row"><input class="tag-add-input" id="careShiftAddInput" placeholder="新增班別" onkeydown="if(event.key==='Enter')addNurseSubTag('careShift')"><button class="btn btn-primary btn-sm" onclick="addNurseSubTag('careShift')">新增</button></div>
+        </div>
+        <div>
+          <div style="font-size:12px;font-weight:700;color:var(--text-muted);margin-bottom:6px;">🏢 隸屬</div>
+          <div class="tag-editor" id="affiliationTagEditor"></div>
+          <div class="tag-add-row"><input class="tag-add-input" id="affiliationAddInput" placeholder="新增隸屬" onkeydown="if(event.key==='Enter')addNurseSubTag('affiliation')"><button class="btn btn-primary btn-sm" onclick="addNurseSubTag('affiliation')">新增</button></div>
+        </div>
+      </div>
+            </div>
+          </div>
+          <div class="accordion-item">
+            <button class="accordion-header" onclick="toggleAccordion(1)">
+              <span>🩺 診斷選項清單（A組）</span>
+              <span class="accordion-arrow" id="accArrow1">▸</span>
+            </button>
+            <div class="accordion-body" id="accBody1" style="display:none;">
+<div class="tag-editor" id="dxTagEditor"></div>
+<div style="margin-top:10px;">
+  <div style="font-size:12px;color:var(--text-muted);margin-bottom:6px;">新增診斷項目</div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+    <input class="tag-add-input" id="dxAddInput" placeholder="俗稱（A組填入）" style="flex:1;min-width:120px;" onkeydown="if(event.key==='Enter')addTag('dx')">
+    <span style="color:var(--text-muted);">→</span>
+    <input class="tag-add-input" id="dxFormalAddInput" placeholder="正式名稱（可空白）" style="flex:1;min-width:120px;" onkeydown="if(event.key==='Enter')addTag('dx')">
+    <button class="btn btn-primary" onclick="addTag('dx')">新增</button>
+  </div>
+</div>
+            </div>
+          </div>
+          <div class="accordion-item">
+            <button class="accordion-header" onclick="toggleAccordion(2)">
+              <span>🔬 管路清單（B組）</span>
+              <span class="accordion-arrow" id="accArrow2">▸</span>
+            </button>
+            <div class="accordion-body" id="accBody2" style="display:none;">
+<div class="tag-editor" id="tubeBTagEditor"></div><div class="tag-add-row"><input class="tag-add-input" id="tubeBAddInput" placeholder="新增管路名稱" onkeydown="if(event.key==='Enter')addBTag('tube')"><button class="btn btn-primary" onclick="addBTag('tube')">新增</button></div>
+            </div>
+          </div>
+          <div class="accordion-item">
+            <button class="accordion-header" onclick="toggleAccordion(3)">
+              <span>🏷️ 科別與醫師清單（B組）</span>
+              <span class="accordion-arrow" id="accArrow3">▸</span>
+            </button>
+            <div class="accordion-body" id="accBody3" style="display:none;">
+<div id="deptBTagEditor" style="margin-bottom:10px;"></div>
+      <button class="btn btn-primary" onclick="openDeptDoctorModal()">⚙️ 管理科別與醫師</button>
+            </div>
+          </div>
+          <div class="accordion-item">
+            <button class="accordion-header" onclick="toggleAccordion(4)">
+              <span>🏥 出服收案項目（A組）</span>
+              <span class="accordion-arrow" id="accArrow4">▸</span>
+            </button>
+            <div class="accordion-body" id="accBody4" style="display:none;">
+<div class="tag-editor" id="dcContentsTagEditor"></div><div class="tag-add-row"><input class="tag-add-input" id="dcContentsAddInput" placeholder="新增收案項目" onkeydown="if(event.key==='Enter')addTag('dcContents')"><button class="btn btn-primary" onclick="addTag('dcContents')">新增</button></div>
+            </div>
+          </div>
+          <div class="accordion-item">
+            <button class="accordion-header" onclick="toggleAccordion(5)">
+              <span>🧫 隔離檢體（A組）</span>
+              <span class="accordion-arrow" id="accArrow5">▸</span>
+            </button>
+            <div class="accordion-body" id="accBody5" style="display:none;">
+<div class="tag-editor" id="isoSpecimenTagEditor"></div><div class="tag-add-row"><input class="tag-add-input" id="isoSpecimenAddInput" placeholder="新增檢體項目" onkeydown="if(event.key==='Enter')addTag('isoSpecimen')"><button class="btn btn-primary" onclick="addTag('isoSpecimen')">新增</button></div>
+            </div>
+          </div>
+          <div class="accordion-item">
+            <button class="accordion-header" onclick="toggleAccordion(7)">
+              <span>📋 無法今辦明出原因清單</span>
+              <span class="accordion-arrow" id="accArrow7">▸</span>
+            </button>
+            <div class="accordion-body" id="accBody7" style="display:none;">
+<div class="tag-editor" id="nodcReasonTagEditor"></div><div class="tag-add-row"><input class="tag-add-input" id="nodcReasonAddInput" placeholder="新增原因項目" onkeydown="if(event.key==='Enter')addTag('nodcReason')"><button class="btn btn-primary" onclick="addTag('nodcReason')">新增</button></div>
+            </div>
+          </div>
+        </div><!-- end listManagerBody -->
+      </div><!-- end listManager -->
+      <div class="accordion-item">
+        <button class="accordion-header" onclick="toggleAccordion(11)">
+          <span>📢 各組公告</span>
+          <span class="accordion-arrow" id="accArrow11">▸</span>
+        </button>
+        <div class="accordion-body" id="accBody11" style="display:none;">
+<div class="info-box">內容會分別顯示在A組／B組頁面上方的公告欄，所有裝置同步顯示；留空則不顯示公告欄。</div>
+      <div style="font-size:13px;font-weight:700;color:#0369a1;margin-bottom:6px;">📋 A組公告</div>
+      <textarea id="aAnnouncementInput" rows="6" placeholder="例：使用方法&#10;1.先填「出院日期」..." style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;outline:none;font-family:inherit;resize:vertical;box-sizing:border-box;margin-bottom:10px;"></textarea>
+      <div style="display:flex;gap:10px;margin-bottom:20px;">
+        <button class="btn btn-primary" onclick="saveAAnnouncement()">💾 儲存A組公告</button>
+        <button class="btn btn-danger" onclick="clearAAnnouncement()">🗑️ 清空</button>
+      </div>
+      <div style="border-top:1px solid var(--border);padding-top:16px;">
+      <div style="font-size:13px;font-weight:700;color:#0369a1;margin-bottom:6px;">🛏️ B組公告</div>
+      <textarea id="bAnnouncementInput" rows="6" placeholder="輸入B組公告內容..." style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;font-size:13px;outline:none;font-family:inherit;resize:vertical;box-sizing:border-box;margin-bottom:10px;"></textarea>
+      <div style="display:flex;gap:10px;">
+        <button class="btn btn-primary" onclick="saveBAnnouncement()">💾 儲存B組公告</button>
+        <button class="btn btn-danger" onclick="clearBAnnouncement()">🗑️ 清空</button>
+      </div>
+      </div>
+        </div>
+      </div>
+      <div class="accordion-item">
+        <button class="accordion-header" onclick="toggleAccordion(6)">
+          <span>🔐 每月通行暗號</span>
+          <span class="accordion-arrow" id="accArrow6">▸</span>
+        </button>
+        <div class="accordion-body" id="accBody6" style="display:none;">
+<div class="info-box">每月由管理者設定，所有使用者輸入相同暗號即可進入。變更時須輸入管理者密碼驗證。</div>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px;">
+        <input type="text" id="newPassInput" placeholder="輸入新月暗號" style="width:200px;">
+        <button class="btn btn-primary" onclick="savePassword()">儲存暗號</button>
+        <span style="font-size:12px;color:var(--text-muted);">目前：<strong id="currentPassShow">—</strong></span>
+      </div>
+      <div style="border-top:1px solid var(--border);padding-top:12px;">
+        <div style="font-size:13px;font-weight:600;margin-bottom:8px;color:var(--text-muted);">🔑 管理者密碼（用於忘記暗號登入及更改暗號）</div>
+        <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+          <input type="password" id="newAdminPassInput" placeholder="輸入新管理者密碼" style="width:220px;">
+          <button class="btn btn-danger" onclick="saveAdminPass()">更新管理者密碼</button>
+          <span style="font-size:11px;color:var(--text-muted);">預設：ward@A1admin</span>
+        </div>
+      </div>
+        </div>
+      </div>
+      <div class="accordion-item">
+        <button class="accordion-header" onclick="toggleAccordion(8)">
+          <span>📅 月份設定</span>
+          <span class="accordion-arrow" id="accArrow8">▸</span>
+        </button>
+        <div class="accordion-body" id="accBody8" style="display:none;">
+<div style="display:flex;gap:16px;align-items:center;flex-wrap:wrap;">
+        <div style="display:flex;gap:10px;align-items:center;"><input type="month" id="monthInput" style="width:180px;"><button class="btn btn-primary" onclick="saveMonth()">更新月份</button></div>
+        <div style="display:flex;gap:10px;align-items:center;">
+          <span style="font-size:13px;font-weight:600;color:var(--text-muted);">總床數：</span>
+          <input type="number" id="totalBedsInput" min="1" max="100" style="width:80px;" placeholder="26">
+          <button class="btn btn-primary" onclick="saveTotalBeds()">儲存</button>
+        </div>
+      </div>
+        </div>
+      </div>
+      <div class="accordion-item">
+        <button class="accordion-header" onclick="toggleAccordion(9)">
+          <span>📄 月結匯出</span>
+          <span class="accordion-arrow" id="accArrow9">▸</span>
+        </button>
+        <div class="accordion-body" id="accBody9" style="display:none;">
+<p style="font-size:13px;color:var(--text-muted);margin-bottom:12px;">匯出本月 A / B 組病人完整清單為 PDF。</p>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;">
+        <button class="btn btn-success" onclick="exportPDF_A()">📄 匯出 A 組 PDF</button>
+        <button class="btn btn-success" onclick="exportPDF_B()">📄 匯出 B 組 PDF</button>
+      </div>
+        </div>
+      </div>
+      <div class="accordion-item">
+        <button class="accordion-header" onclick="toggleAccordion(10)">
+          <span>🗑️ 月結清理</span>
+          <span class="accordion-arrow" id="accArrow10">▸</span>
+        </button>
+        <div class="accordion-body" id="accBody10" style="display:none;">
+<div style="display:flex;gap:12px;flex-wrap:wrap;">
+        <div class="danger-zone" style="flex:1;min-width:280px;">
+          <p style="font-size:13px;margin-bottom:12px;color:#991b1b;">⚠️ 將刪除所有A組已出院病人資料，<strong>無法還原</strong>。請先匯出 PDF。</p>
+          <div id="reportCheckLights" style="margin-bottom:12px;padding:10px 12px;background:#fff;border:1px solid #fecaca;border-radius:8px;"></div>
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+            <button class="btn btn-danger" onclick="clearDischarged()">清除A組已出院病人</button>
+            <span id="dischargedCount" style="font-size:13px;color:var(--text-muted);"></span>
+          </div>
+        </div>
+        <div class="danger-zone" style="flex:1;min-width:280px;">
+          <p style="font-size:13px;margin-bottom:12px;color:#b45309;">將所有住院中有壓瘡的病人案別改為「舊案（續上個月）」，並清空新案來源與發生日期。</p>
+          <p style="font-size:12px;margin-bottom:10px;color:#6b7280;">💡 A組清理後若壓瘡名單案別沒有自動改為舊案，請按此按鈕。</p>
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+            <button class="btn" style="background:#f59e0b;color:#fff;" onclick="resetWoundCaseType()">壓瘡案別重設為舊案</button>
+          </div>
+        </div>
+        <div class="danger-zone" style="flex:1;min-width:280px;">
+          <p style="font-size:13px;margin-bottom:12px;color:#991b1b;">⚠️ 將刪除所有B組月報表，<strong>無法還原</strong>。請先匯出 PDF。</p>
+          <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+            <button class="btn btn-danger" onclick="clearBLog()">清除B組報表內容</button>
+            <span id="bLogCount" style="font-size:13px;color:var(--text-muted);"></span>
+          </div>
+        </div>
+      </div>
+        </div>
+      </div>
+      <div class="accordion-item">
+        <button class="accordion-header" onclick="toggleAccordion(12)">
+          <span>🗄️ 還原區</span>
+          <span class="accordion-arrow" id="accArrow12">▸</span>
+        </button>
+        <div class="accordion-body" id="accBody12" style="display:none;">
+<div class="info-box">上傳「清除已出院病人」時自動下載的備份 JSON 檔，可以在不影響現在使用中資料的情況下，開啟「備份檢視模式」重新調閱或匯出過去的報表。</div>
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+        <input type="file" id="backupFileInput" accept=".json,application/json" onchange="handleBackupFileSelect(event)" style="font-size:13px;">
+      </div>
+      <div id="backupInfoBox"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<!-- ADD MODAL -->
+<div class="modal-overlay" id="patientModal">
+  <div class="modal">
+    <h2>新增病人</h2>
+    <p class="modal-subtitle">將醫院系統資料貼到「床號」格，自動填入所有欄位（住院天不儲存）</p>
+    <div class="paste-section">
+      <div class="paste-section-label">📋 從醫院系統貼上</div>
+      <div class="paste-fields">
+        <div class="paste-field-wrap"><div class="paste-field-label">床號</div><input class="paste-input" id="f_bed" placeholder="A101-00"></div>
+        <div class="paste-field-wrap"><div class="paste-field-label">病例號</div><input class="paste-input wide" id="f_pid" placeholder="0001234567"></div>
+        <div class="paste-field-wrap"><div class="paste-field-label">姓名</div><input class="paste-input" id="f_name" placeholder="王小明"></div>
+        <div class="paste-field-wrap"><div class="paste-field-label">入院日期</div><input class="paste-input wide" id="f_admit" placeholder="2026/05/29"></div>
+        <div class="paste-field-wrap"><div class="paste-field-label skip">住院天⚡忽略</div><input class="paste-input skip-field" id="f_skip" placeholder="—" tabindex="-1" readonly></div>
+        <div class="paste-field-wrap"><div class="paste-field-label">入A1日期</div><input class="paste-input wide" id="f_admit_a1" placeholder="2026/05/29"></div>
+        <div class="paste-field-wrap"><div class="paste-field-label">性別</div><input class="paste-input" id="f_gender_raw" placeholder="男/女" style="width:70px;"></div>
+      </div>
+    </div>
+    <div style="margin-bottom:10px;">
+      <div style="font-size:12px;font-weight:700;color:var(--text-muted);margin-bottom:10px;padding-bottom:6px;border-bottom:1px solid var(--border);">✏️ 特性勾選</div>
+      <div class="checkbox-group">
+        <label class="check-label"><input type="checkbox" id="f_fall"> 🚶 高跌</label>
+        <label class="check-label"><input type="checkbox" id="f_dnr"> 📋 DNR</label>
+        <label class="check-label"><input type="checkbox" id="f_iso"> 🦠 隔離</label>
+        <label class="check-label"><input type="checkbox" id="f_rest"> 🔗 約束</label>
+        <label class="check-label"><input type="checkbox" id="f_wound"> 🩹 壓瘡</label>
+        <label class="check-label"><input type="checkbox" id="f_dc"> 🚪 出服</label>
+      </div>
+    </div>
+    <div class="modal-footer"><button class="btn" onclick="closeModal()">取消</button><button class="btn btn-primary" onclick="savePatient()">儲存</button></div>
+  </div>
+</div>
+<!-- CELL POPUP -->
+<div class="cell-popup-overlay" id="cellPopupOverlay" onclick="closeCellPopup()"></div>
+<div class="cell-popup" id="cellPopup" style="display:none;">
+  <h4 id="popupTitle"></h4>
+  <div id="popupBody"></div>
+  <div class="cell-popup-actions"><button class="btn" onclick="closeCellPopup()">取消</button><button class="btn btn-primary" onclick="saveCellPopup()">確定</button></div>
+</div>
+<!-- DETAIL PANEL -->
+<div class="panel-overlay" id="panelOverlay" onclick="closeDetailPanel()"></div>
+<div class="detail-panel" id="detailPanel">
+  <div class="panel-header" id="panelHeader">
+    <div class="panel-header-icon" id="panelIcon"></div>
+    <div class="panel-header-info"><div class="panel-header-title" id="panelTitle"></div><div class="panel-header-sub" id="panelSub"></div></div>
+    <button class="panel-close" onclick="closeDetailPanel()">✕</button>
+  </div>
+  <div class="panel-body" id="panelBody"></div>
+  <div class="panel-footer"><button class="btn" onclick="closeDetailPanel()">取消</button><button class="btn btn-primary" onclick="saveDetailPanel()">儲存</button></div>
+</div>
+
+<!-- B TRANSFER BED POPUP -->
+<div id="bTransferOverlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;align-items:center;justify-content:center;">
+  <div style="background:#fff;border-radius:12px;padding:28px;width:340px;box-shadow:0 8px 32px rgba(0,0,0,.2);">
+    <div style="font-size:16px;font-weight:700;margin-bottom:16px;">🔄 轉床</div>
+    <div style="font-size:13px;color:var(--text-muted);margin-bottom:12px;">來源床號：<strong id="bTransferFrom" style="color:var(--primary);"></strong></div>
+    <div style="margin-bottom:16px;">
+      <label style="font-size:12px;font-weight:600;color:var(--text-muted);display:block;margin-bottom:6px;">轉入床號</label>
+      <input id="bTransferTo" type="text" placeholder="例：A105-1" style="width:100%;padding:10px;border:1px solid var(--border);border-radius:8px;font-size:14px;outline:none;">
+    </div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;">
+      <button onclick="document.getElementById('bTransferOverlay').style.display='none'" style="padding:10px 20px;border:1px solid var(--border);border-radius:8px;background:#fff;font-size:14px;cursor:pointer;">取消</button>
+      <button onclick="confirmBTransfer()" style="padding:10px 20px;border:none;border-radius:8px;background:var(--primary);color:#fff;font-size:14px;font-weight:600;cursor:pointer;">確定轉床</button>
+    </div>
+  </div>
+</div>
+
+<!-- NURSE LIST MODAL -->
+<div id="nurseListOverlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:700;align-items:flex-start;justify-content:center;padding:40px 16px;overflow-y:auto;">
+  <div style="background:#fff;border-radius:14px;width:min(1100px,96vw);box-shadow:0 8px 40px rgba(0,0,0,.2);margin-bottom:40px;overflow:hidden;">
+    <div style="background:#15803d;padding:18px 24px;display:flex;align-items:center;gap:12px;color:#fff;">
+      <span style="font-size:22px;">👩‍⚕️</span>
+      <div style="flex:1;">
+        <div id="nurseListTitle" style="font-size:18px;font-weight:700;"></div>
+        <div style="font-size:12px;opacity:.8;margin-top:2px;">點擊「＋」複製整列 | 已結束列自動變灰</div>
+      </div>
+      <button onclick="checkNurseList()" title="核對看護一覽表與A組清單" style="background:#fff;border:none;color:#15803d;padding:7px 14px;border-radius:8px;cursor:pointer;font-size:13px;font-weight:700;">🔍 核對</button>
+      <button onclick="closeNurseList()" style="background:rgba(255,255,255,.2);border:none;color:#fff;width:34px;height:34px;border-radius:8px;cursor:pointer;font-size:20px;display:flex;align-items:center;justify-content:center;">✕</button>
+    </div>
+    <div style="overflow-x:auto;max-height:65vh;">
+      <table style="width:100%;border-collapse:collapse;font-size:12px;white-space:nowrap;" id="nurseListTable">
+        <thead>
+          <tr style="background:#f0fdf4;">
+            <th style="padding:8px 6px;border:1px solid #d1fae5;font-size:11px;color:#166534;position:sticky;top:0;background:#f0fdf4;width:30px;">＋</th>
+            <th style="padding:8px 10px;border:1px solid #d1fae5;font-size:11px;color:#166534;position:sticky;top:0;background:#f0fdf4;">床號</th>
+            <th style="padding:8px 10px;border:1px solid #d1fae5;font-size:11px;color:#166534;position:sticky;top:0;background:#f0fdf4;">病歷號</th>
+            <th style="padding:8px 10px;border:1px solid #d1fae5;font-size:11px;color:#166534;position:sticky;top:0;background:#f0fdf4;">姓名</th>
+            <th style="padding:8px 10px;border:1px solid #d1fae5;font-size:11px;color:#166534;position:sticky;top:0;background:#f0fdf4;">入院時間</th>
+            <th style="padding:8px 10px;border:1px solid #d1fae5;font-size:11px;color:#166534;position:sticky;top:0;background:#f0fdf4;min-width:100px;">看護姓名</th>
+            <th style="padding:8px 10px;border:1px solid #d1fae5;font-size:11px;color:#166534;position:sticky;top:0;background:#f0fdf4;">照顧模式</th>
+            <th style="padding:8px 10px;border:1px solid #d1fae5;font-size:11px;color:#166534;position:sticky;top:0;background:#f0fdf4;">照顧班別</th>
+            <th style="padding:8px 10px;border:1px solid #d1fae5;font-size:11px;color:#166534;position:sticky;top:0;background:#f0fdf4;">隸屬</th>
+            <th style="padding:8px 10px;border:1px solid #d1fae5;font-size:11px;color:#166534;position:sticky;top:0;background:#f0fdf4;min-width:100px;">開始日期</th>
+            <th style="padding:8px 10px;border:1px solid #d1fae5;font-size:11px;color:#166534;position:sticky;top:0;background:#f0fdf4;min-width:100px;">結束日期</th>
+            <th style="padding:8px 10px;border:1px solid #d1fae5;font-size:11px;color:#166534;position:sticky;top:0;background:#f0fdf4;min-width:120px;">備註</th>
+          </tr>
+        </thead>
+        <tbody id="nurseListBody"></tbody>
+      </table>
+    </div>
+    <div style="padding:12px 24px;border-top:1px solid #d1fae5;display:flex;justify-content:flex-end;gap:8px;background:#f0fdf4;">
+      <button class="btn" onclick="closeNurseList()">關閉</button>
+    </div>
+  </div>
+</div>
+
+<!-- ADMIN CONFIRM MODAL -->
+<div id="adminConfirmOverlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;align-items:center;justify-content:center;">
+  <div style="background:#fff;border-radius:12px;padding:28px;width:360px;box-shadow:0 8px 32px rgba(0,0,0,.2);">
+    <div style="font-size:16px;font-weight:700;margin-bottom:6px;">🔑 管理者驗證</div>
+    <div id="adminConfirmMsg" style="font-size:13px;color:#64748b;margin-bottom:14px;"></div>
+    <input type="password" id="adminConfirmInput" placeholder="輸入管理者密碼"
+      style="width:100%;padding:10px;border:1px solid var(--border);border-radius:8px;font-size:14px;outline:none;margin-bottom:6px;">
+    <div id="adminConfirmError" style="font-size:12px;color:#dc2626;min-height:18px;margin-bottom:10px;"></div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;">
+      <button onclick="adminConfirmCancel()" style="padding:10px 20px;border:1px solid var(--border);border-radius:8px;background:#fff;font-size:14px;cursor:pointer;">取消</button>
+      <button onclick="adminConfirmOK()" style="padding:10px 20px;border:none;border-radius:8px;background:#1d4ed8;color:#fff;font-size:14px;font-weight:600;cursor:pointer;">確認</button>
+    </div>
+  </div>
+</div>
+<!-- CONFIRM MODAL -->
+<!-- BACKUP VIEW MODE BANNER -->
+<div id="backupModeBanner" style="display:none;position:fixed;top:0;left:0;right:0;z-index:10000;background:#dc2626;color:#fff;padding:8px 16px;font-size:13px;font-weight:700;display:none;align-items:center;justify-content:center;gap:12px;box-shadow:0 2px 8px rgba(0,0,0,.2);">
+  <span id="backupModeBannerText">📂 目前正在檢視備份資料，不會影響現在使用中的資料</span>
+  <button onclick="exitBackupView()" style="padding:4px 12px;border:none;border-radius:6px;background:#fff;color:#dc2626;font-size:12px;font-weight:700;cursor:pointer;">🔙 離開備份檢視</button>
+</div>
+<div id="confirmOverlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9998;align-items:center;justify-content:center;">
+  <div style="background:#fff;border-radius:12px;padding:28px;width:460px;max-width:90vw;box-shadow:0 8px 32px rgba(0,0,0,.2);">
+    <div id="confirmMsg" style="font-size:15px;font-weight:600;margin-bottom:20px;line-height:1.6;"></div>
+    <div style="display:flex;gap:10px;justify-content:flex-end;">
+      <button id="confirmCancelBtn" onclick="confirmResolve(false)" style="padding:10px 20px;border:1px solid var(--border);border-radius:8px;background:#fff;font-size:14px;cursor:pointer;">取消</button>
+      <button id="confirmOkBtn" onclick="confirmResolve(true)" style="padding:10px 20px;border:none;border-radius:8px;background:#1d4ed8;color:#fff;font-size:14px;font-weight:600;cursor:pointer;">確定</button>
+    </div>
+  </div>
+</div>
+<!-- 科別與醫師管理彈窗 -->
+<div id="deptDoctorModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9997;align-items:center;justify-content:center;">
+  <div style="background:#fff;border-radius:14px;width:min(560px,95vw);max-height:85vh;display:flex;flex-direction:column;box-shadow:0 8px 32px rgba(0,0,0,.2);">
+    <div style="padding:16px 20px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;">
+      <div style="font-size:16px;font-weight:700;color:#0e7490;">🏷️ 科別與醫師管理</div>
+      <button onclick="closeDeptDoctorModal()" style="border:none;background:none;font-size:20px;cursor:pointer;color:#64748b;">×</button>
+    </div>
+    <div style="overflow-y:auto;padding:16px 20px;flex:1;">
+      <!-- 新增科別 -->
+      <div style="display:flex;gap:8px;margin-bottom:16px;">
+        <input id="deptModalAddInput" class="tag-add-input" placeholder="新增科別名稱" onkeydown="if(event.key==='Enter')addDeptFromModal()" style="flex:1;">
+        <button class="btn btn-primary" onclick="addDeptFromModal()">新增科別</button>
+      </div>
+      <!-- 科別列表 -->
+      <div id="deptDoctorModalBody"></div>
+    </div>
+  </div>
+</div>
+<!-- ALERT MODAL（只有確定，純告知用）-->
+<div id="alertOverlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9999;align-items:center;justify-content:center;">
+  <div style="background:#fff;border-radius:12px;padding:28px;width:360px;box-shadow:0 8px 32px rgba(0,0,0,.2);">
+    <div id="alertMsg" style="font-size:15px;font-weight:600;margin-bottom:20px;line-height:1.6;"></div>
+    <div style="display:flex;justify-content:flex-end;">
+      <button onclick="document.getElementById('alertOverlay').style.display='none'" style="padding:10px 24px;border:none;border-radius:8px;background:#1d4ed8;color:#fff;font-size:14px;font-weight:600;cursor:pointer;">確定</button>
+    </div>
+  </div>
+</div>
+<!-- TUBE POPUP (shared for tube/caregiver/single choice) -->
+<div class="tube-popup-overlay" id="tubePopupOverlay" onclick="if(event.target===this)closeTubePopup()">
+  <div class="tube-popup" style="max-height:80vh;display:flex;flex-direction:column;width:380px;">
+    <h3>🔬 <span id="tubeBedLabel"></span></h3>
+    <div id="tubeOptions" style="overflow-y:auto;flex:1;min-height:0;"></div>
+    <div class="tube-popup-footer">
+      <button class="btn" onclick="closeTubePopup()">取消</button>
+      <button class="btn btn-primary" id="tubePopupConfirmBtn">確定</button>
+    </div>
+  </div>
+</div>
+
+<!-- LIST MODAL -->
+<div class="list-modal-overlay" id="listModalOverlay" onclick="if(event.target===this)closeListModal()">
+  <div class="list-modal">
+    <div class="list-modal-header" id="listModalHeader">
+      <div class="list-modal-header-icon" id="listModalIcon"></div>
+      <div class="list-modal-header-info"><div class="list-modal-header-title" id="listModalTitle"></div><div class="list-modal-header-sub" id="listModalSub"></div></div>
+      <button class="list-modal-close" onclick="closeListModal()">✕</button>
+    </div>
+    <div class="list-modal-body" id="listModalBody"></div>
+    <div class="list-modal-footer"><button class="btn" onclick="closeListModal()">關閉</button></div>
+  </div>
+</div>
+
+<script src="modules/nurse-list.js?v=1"></script>
+<script src="core/storage.js?v=1"></script>
+<script src="core/login.js?v=1"></script>
+<script src="modules/morning.js?v=1"></script>
+<script src="modules/home.js?v=1"></script>
+<script src="core/sync-status.js?v=1"></script>
+<script src="modules/admin-ui.js?v=1"></script>
+<script src="modules/a-table.js?v=1"></script>
+<script src="modules/a-detail.js?v=1"></script>
+<script src="modules/a-popup.js?v=1"></script>
+<script src="modules/admin.js?v=1"></script>
+<script src="modules/backup.js?v=1"></script>
+<script src="modules/report-check.js?v=1"></script>
+<script src="modules/stat-list.js?v=1"></script>
+<script src="modules/b-core.js?v=1"></script>
+<script src="modules/b-popups.js?v=1"></script>
+<script src="modules/b-stats-transfer.js?v=1"></script>
+<script src="modules/b-log.js?v=1"></script>
+<script src="modules/audit-report.js?v=1"></script>
+<script src="modules/stats-home.js?v=1"></script>
+<script src="modules/restraint-report.js?v=1"></script>
+<script src="modules/pslot.js?v=1"></script>
+<script src="modules/wound-report.js?v=1"></script>
+<script src="modules/nodc-report.js?v=1"></script>
+<script src="modules/clinical.js?v=1"></script>
+
+
+</div><!-- end module-form -->
+
+
+  </div><!-- end module-form -->
+
+  <!-- ── 晨會 ── -->
+  <div id="module-report" style="display:none;">
+    <!-- 晨會 sub-tabs -->
+    <div style="background:#fff;border-bottom:1px solid var(--border);padding:0 16px;display:flex;gap:2px;overflow-x:auto;position:sticky;top:56px;z-index:89;">
+      <button class="morning-tab active" onclick="showMorningTab('fall')"   id="mtab-fall">🚶 高跌</button>
+      <button class="morning-tab"        onclick="showMorningTab('iso')"    id="mtab-iso">🦠 隔離</button>
+      <button class="morning-tab"        onclick="showMorningTab('dnr')"    id="mtab-dnr">📋 DNR</button>
+      <button class="morning-tab"        onclick="showMorningTab('rest')"   id="mtab-rest">🔒 約束</button>
+      <button class="morning-tab"        onclick="showMorningTab('wound')"  id="mtab-wound">🩹 壓瘡</button>
+      <button class="morning-tab"        onclick="showMorningTab('dc')"     id="mtab-dc">🏠 出服</button>
+    </div>
+    <!-- 晨會 content -->
+    <div id="morning-content" style="padding:12px 16px;overflow-x:auto;"></div>
+  </div>
+
+  <!-- ── 報表形成專區 ── -->
+  <div id="module-stats" style="display:none;">
+    <!-- 主選單 -->
+    <div id="stats-home" style="padding:24px 20px;">
+      <div style="font-size:16px;font-weight:700;color:#0e7490;margin-bottom:20px;">📊 報表形成專區</div>
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:16px;max-width:900px;">
+        <div onclick="showStatsDetail('wound')" style="background:#fff;border:2px solid var(--border);border-radius:14px;padding:28px 16px;text-align:center;cursor:pointer;transition:box-shadow .2s,border-color .2s;" onmouseover="this.style.boxShadow='0 6px 20px rgba(14,116,144,.2)';this.style.borderColor='#0e7490'" onmouseout="this.style.boxShadow='';this.style.borderColor='var(--border)'">
+          <div style="font-size:36px;margin-bottom:10px;">🩹</div>
+          <div style="font-size:15px;font-weight:700;color:#0e7490;">壓瘡統計表</div>
+          <div id="rptStatus_wound" style="font-size:11px;color:#16a34a;margin-top:4px;">✓ 已完成</div>
+        </div>
+        <div onclick="showStatsDetail('restraint')" style="background:#fff;border:2px solid var(--border);border-radius:14px;padding:28px 16px;text-align:center;cursor:pointer;transition:box-shadow .2s,border-color .2s;" onmouseover="this.style.boxShadow='0 6px 20px rgba(14,116,144,.2)';this.style.borderColor='#0e7490'" onmouseout="this.style.boxShadow='';this.style.borderColor='var(--border)'">
+          <div style="font-size:36px;margin-bottom:10px;">🔗</div>
+          <div style="font-size:15px;font-weight:700;color:#0e7490;">約束一覽表</div>
+          <div id="rptStatus_rest" style="font-size:11px;color:#16a34a;margin-top:4px;">✓ 已完成</div>
+        </div>
+        <div onclick="showStatsDetail('nodc')" style="background:#fff;border:2px solid var(--border);border-radius:14px;padding:28px 16px;text-align:center;cursor:pointer;transition:box-shadow .2s,border-color .2s;" onmouseover="this.style.boxShadow='0 6px 20px rgba(14,116,144,.2)';this.style.borderColor='#0e7490'" onmouseout="this.style.boxShadow='';this.style.borderColor='var(--border)'">
+          <div style="font-size:36px;margin-bottom:10px;">📋</div>
+          <div style="font-size:15px;font-weight:700;color:#0e7490;">非今辦明出表</div>
+          <div id="rptStatus_nodc" style="font-size:11px;color:#16a34a;margin-top:4px;">✓ 已完成</div>
+        </div>
+        <div onclick="showStatsDetail('audit')" style="background:#fff;border:2px solid var(--border);border-radius:14px;padding:28px 16px;text-align:center;cursor:pointer;transition:box-shadow .2s,border-color .2s;" onmouseover="this.style.boxShadow='0 6px 20px rgba(14,116,144,.2)';this.style.borderColor='#0e7490'" onmouseout="this.style.boxShadow='';this.style.borderColor='var(--border)'">
+          <div style="font-size:36px;margin-bottom:10px;">🔍</div>
+          <div style="font-size:15px;font-weight:700;color:#0e7490;">今辦明出查核表</div>
+          <div style="font-size:11px;color:#0e7490;margin-top:4px;">輸入資料／匯出 Excel</div>
+        </div>
+      </div>
+    </div>
+    <!-- 各報表內容區 -->
+    <div id="stats-detail" style="display:none;">
+      <div style="padding:12px 16px;border-bottom:1px solid var(--border);background:#fff;display:flex;align-items:center;gap:12px;position:sticky;top:56px;z-index:89;">
+        <button onclick="backToStatsHome()" style="padding:6px 14px;border:1px solid var(--border);border-radius:8px;background:#fff;font-size:13px;cursor:pointer;">← 返回</button>
+        <span id="stats-detail-title" style="font-size:15px;font-weight:700;color:#0e7490;"></span>
+      </div>
+      <div id="stats-content" style="padding:16px 20px;"></div>
+    </div>
+  </div>
+
+  <!-- ── 臨床區（交班單／紀錄快速生成／計價單）── -->
+  <div id="module-clinical" style="display:none;">
+    <div id="clinical-home" style="padding:24px 20px;">
+      <div style="font-size:16px;font-weight:700;color:#0e7490;margin-bottom:20px;">🩺 臨床區</div>
+      <div id="clinical-cards" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:16px;max-width:900px;"></div>
+    </div>
+    <div id="clinical-detail" style="display:none;">
+      <div style="padding:12px 16px;border-bottom:1px solid var(--border);background:#fff;display:flex;align-items:center;gap:12px;position:sticky;top:56px;z-index:89;">
+        <button onclick="backToClinicalHome()" style="padding:6px 14px;border:1px solid var(--border);border-radius:8px;background:#fff;font-size:13px;cursor:pointer;">← 返回</button>
+        <span id="clinical-detail-title" style="font-size:15px;font-weight:700;color:#0e7490;"></span>
+      </div>
+      <div id="clinical-content" style="padding:16px 20px;"></div>
+    </div>
+  </div>
+
+</div><!-- end #app -->
+
+<iframe id="printFrame" style="display:none;width:0;height:0;border:none;" title="列印"></iframe>
+</body>
+</html>
