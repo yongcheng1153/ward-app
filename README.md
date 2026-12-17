@@ -1,0 +1,33 @@
+# A1病房管理系統
+
+純前端（無建置步驟）。資料存 localStorage，並透過 Firebase Realtime Database 同步。部署在 GitHub Pages。
+
+## 檔案結構
+
+```
+index.html        畫面骨架 + Firebase 初始化（module）+ 依序載入下列 script
+style.css         全部樣式
+vendor/           第三方函式庫（docx）
+core/             storage.js（ls/lsSet）、login.js、sync-status.js
+modules/          各功能：a-*.js（A組）、b-*.js（B組）、morning.js、
+                  *-report.js（報表）、clinical.js（臨床區）、admin.js、backup.js ...
+dev/              舊版單檔備份（index.single-backup.html）、測試
+```
+
+## 重要規則
+
+1. **載入順序＝ index.html 裡 `<script>` 的順序。** 這些是一般 script（不是 ES module），
+   函式與變數都在全域共用，所以 HTML 裡的 `onclick="xxx()"` 才找得到函式。
+   新檔案請加在 `clinical.js` 之後、依賴放在被依賴者之後。
+2. **改了檔案要更新版本參數**：index.html 內每個 script/link 後面的 `?v=1`，
+   改版時一起改成 `?v=2`，避免瀏覽器用到舊快取。
+3. **所有資料讀寫一律走 `ls()` / `lsSet()` / `lsRemove()`**（core/storage.js）。
+   備份檢視模式靠它攔截寫入，直接用 localStorage 會繞過保護。
+4. 不要直接雙擊開啟 index.html 測試 Firebase；請用本機伺服器（例如 `python3 -m http.server`）或直接測 GitHub Pages。
+
+## 新增功能的步驟（以臨床區為例）
+
+1. 在 `modules/` 新增檔案，例如 `clinical-handover.js`。
+2. 檔案裡把畫面函式掛到 `CLINICAL_VIEWS.handover = function(box){ box.innerHTML = ... }`。
+3. 在 index.html 的 `clinical.js` 後面加一行 `<script src="modules/clinical-handover.js?v=1"></script>`。
+4. 資料 key 用 `ward_handover_*` 這類前綴，一律用 `lsSet` 寫入，自動同步 Firebase。
