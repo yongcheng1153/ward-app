@@ -69,7 +69,12 @@
 .ho-vv{flex:1;font-size:16px;font-weight:700}
 .ho-x{width:40px;height:40px;border:none;background:none;color:#94a3b8;font-size:16px;border-radius:10px}
 .ho-x:active{background:#fee2e2;color:#dc2626}
-.ho-note{width:100%;min-height:180px;border:1px solid #cbd5e1;border-radius:14px;padding:14px;font-size:17px;line-height:1.6;resize:vertical;font-family:inherit;color:#0f172a;background:#fffef9}
+.ho-note{position:relative;width:100%;min-height:180px;border:1px solid #cbd5e1;border-radius:14px;padding:14px;font-size:17px;line-height:1.9;font-family:inherit;color:#0f172a;background:#fffef9;white-space:pre-wrap;overflow-wrap:anywhere;outline:none;-webkit-user-select:text;user-select:text}
+.ho-note div{min-height:1.9em}
+.ho-note[data-empty="1"]::before{content:attr(data-ph);position:absolute;left:14px;top:14px;color:#94a3b8;pointer-events:none}
+.ho-fw{display:inline-block;margin:0 2px;vertical-align:baseline;white-space:nowrap}
+.ho-cell{width:46px;height:30px;padding:0 4px;border:1.5px solid #0e7490;border-radius:7px;background:#ecfeff;color:#0f172a;font-size:16px;font-weight:700;text-align:center;font-family:inherit;line-height:1}
+.ho-cell:focus{outline:2px solid #67b6c9;background:#fff}
 .ho-note:focus,.ho-in:focus,.ho-vrow input:focus,.ho-vway input:focus,.ho-mq:focus{outline:2px solid #67b6c9;outline-offset:0;border-color:#0e7490}
 
 /* 空狀態 */
@@ -267,8 +272,9 @@
 .ho-tiles{margin:0}
 
 /* 監測 */
-.ho-mgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.ho-mbtn{min-height:48px;border:1px solid #cbd5e1;border-radius:12px;background:#fff;font-size:16px;font-weight:700;color:#0f172a}
+.ho-mgrid{display:flex;gap:6px;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding-bottom:2px}
+.ho-mgrid::-webkit-scrollbar{display:none}
+.ho-mbtn{flex:0 0 auto;height:34px;padding:0 14px;border:1px solid #cbd5e1;border-radius:17px;background:#fff;font-size:14px;font-weight:700;color:#0f172a;white-space:nowrap}
 .ho-mbtn:active{background:#ecfeff;border-color:#0e7490}
 .ho-hgrid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
 .ho-hgrid .ho-o{min-width:0;padding:0}
@@ -317,3 +323,5 @@
 .ho-syme button{width:38px;height:38px;border:none;background:none;color:#64748b;font-size:14px}
 .ho-symadd{display:flex;gap:8px;margin-top:12px}
 .ho-symadd input{flex:1;min-width:0;height:44px;font-size:16px}
+
+.ho-hint3{font-size:11px;color:#94a3b8;margin:0 0 6px}
