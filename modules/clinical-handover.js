@@ -310,15 +310,15 @@ function hoRenderBody(){
 
   // 筆記
   // 監測：點下去直接把要測的項目加到「交班內容」最上面（文字，可自己改）
-  var mon='<div class="ho-hint2">點一下就會把要測的項目加到「交班內容」最上面，再把 __ 換成數值。</div><div class="ho-mgrid">'
+  var mon='<div class="ho-hint3">點一下加到「交班內容」最上面，再點格子填數字</div><div class="ho-mgrid">'
     +HO_MON.map(function(m){return '<button class="ho-mbtn" data-act="mon" data-k="'+m.k+'">'+m.t+'</button>';}).join('')+'</div>';
   h+=hoAcc('mon','⏱️','監測','',mon);
 
   // 交班內容
-  var notes='<div class="ho-symrow"><button class="ho-sym ho-sym-j" data-act="jump" aria-label="跳到下一個空格">⤵ __</button>'
+  var notes='<div class="ho-symrow">'
     +hoSyms().map(function(x,i){return '<button class="ho-sym" data-act="sym" data-i="'+i+'">'+hoEsc(x)+'</button>';}).join('')
     +'<button class="ho-sym ho-sym-e" data-act="sym-edit" aria-label="調整符號">✎</button></div>'
-    +'<textarea id="hoNote" class="ho-note" data-phrase="1" data-pid="'+hoEsc(e.pid)+'" data-dirty="0" placeholder="在此輸入交班內容…" rows="8">'+hoEsc(d.note||'')+'</textarea>';
+    +'<div id="hoNote" class="ho-note" contenteditable="true" spellcheck="false" autocapitalize="off" autocorrect="off" data-ph="在此輸入交班內容…" data-empty="'+(d.note?'0':'1')+'" data-pid="'+hoEsc(e.pid)+'" data-dirty="0">'+hoNoteHtml(d.note)+'</div>';
   var vsum=(!HO.open.notes&&d.note)?'有內容':'';
   h+=hoAcc('notes','📝','交班內容',vsum,notes);
 
@@ -542,13 +542,61 @@ function hoFlushNote(){
   if(HO.saveTimer){clearTimeout(HO.saveTimer);HO.saveTimer=null;}
   var ta=document.getElementById('hoNote');
   if(ta&&ta.dataset.pid&&ta.dataset.dirty==='1'){ // 只存「屬於這位病人、且確實被修改過」的文字
-    var d=hoD(ta.dataset.pid);if(d.note!==ta.value){d.note=ta.value;hoSaveD(ta.dataset.pid,d);}
+    var d=hoD(ta.dataset.pid),tx=hoNoteText(ta);if((d.note||'')!==tx){d.note=tx;hoSaveD(ta.dataset.pid,d);}
     ta.dataset.dirty='0';
   }
 }
+/* ───────── 交班內容編輯器：文字裡的「__」會變成可直接填數字的格子 ───────── */
+var HO_CELL='<span class="ho-fw" contenteditable="false"><input class="ho-cell" inputmode="decimal" enterkeyhint="next" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="填入數值"></span>';
+function hoNoteHtml(text){
+  return String(text||'').split('\n').map(function(l){
+    return l===''?'<div><br></div>':'<div>'+l.split('__').map(hoEsc).join(HO_CELL)+'</div>';
+  }).join('');
+}
+// 把編輯器內容轉回純文字：空格子＝「__」，填了數字就是那個數字
+function hoNoteText(root){
+  var out='';
+  (function w(n){
+    for(var c=n.firstChild;c;c=c.nextSibling){
+      if(c.nodeType===3){out+=c.nodeValue.replace(/\u200b/g,'');}
+      else if(c.nodeType===1){
+        if(c.classList.contains('ho-fw')){var i=c.querySelector('input'),v=i?i.value.trim():'';out+=v===''?'__':v;}
+        else if(c.nodeName==='BR'){var nx=c.nextSibling;if(nx&&!(nx.nodeType===3&&nx.nodeValue===''))out+='\n';}
+        else if(c.nodeName==='DIV'||c.nodeName==='P'){if(out!==''||c.previousSibling)out+='\n';w(c);}
+        else w(c);
+      }
+    }
+  })(root);
+  return out;
+}
+function hoCellify(ed){
+  var w=document.createTreeWalker(ed,NodeFilter.SHOW_TEXT,null),list=[],n;
+  while((n=w.nextNode())){if(n.nodeValue.indexOf('__')>=0&&!(n.parentNode.closest&&n.parentNode.closest('.ho-fw')))list.push(n);}
+  list.forEach(function(t){
+    var frag=document.createDocumentFragment();
+    t.nodeValue.split('__').forEach(function(sv,i){
+      if(i){var tmp=document.createElement('div');tmp.innerHTML=HO_CELL;frag.appendChild(tmp.firstChild);}
+      if(sv)frag.appendChild(document.createTextNode(sv));
+    });
+    t.parentNode.replaceChild(frag,t);
+  });
+}
+function hoNoteSel(){
+  var ed=document.getElementById('hoNote'),sel=window.getSelection();
+  if(!ed||!sel||!sel.rangeCount)return;
+  var r=sel.getRangeAt(0),a=r.startContainer,el=a.nodeType===1?a:a.parentNode;
+  if(ed.contains(a)&&ed.contains(r.endContainer)&&!(el.closest&&el.closest('.ho-fw')))HO.lastRange=r.cloneRange();
+}
+function hoNoteEndRange(ed){
+  var r=document.createRange(),ld=ed.lastElementChild;
+  if(!ld){r.selectNodeContents(ed);r.collapse(false);return r;}
+  if(ld.childNodes.length===1&&ld.firstChild.nodeName==='BR'){r.setStart(ld,0);r.collapse(true);return r;}
+  r.selectNodeContents(ld);r.collapse(false);return r;
+}
+
 function hoNoteInput(){
   var ta=document.getElementById('hoNote');if(!ta||!HO.cur)return;
-  ta.dataset.dirty='1';
+  ta.dataset.dirty='1';ta.dataset.empty=hoNoteText(ta).trim()===''?'1':'0';
   if(HO.saveTimer)clearTimeout(HO.saveTimer);
   HO.saveTimer=setTimeout(hoFlushNote,300);
 }
@@ -784,16 +832,15 @@ function hoRenderWheel(m){
   showBub();
 }
 function hoInsert(text){
-  var el=HO.lastField;
-  if(!el||!document.body.contains(el))el=document.getElementById('hoNote');
-  if(!el){hoToast('請先展開「筆記」');return;}
-  var s=el.value.length,e=el.value.length;
-  if(HO.lastSel&&el===HO.lastField){s=HO.lastSel[0];e=HO.lastSel[1];}
-  el.value=el.value.slice(0,s)+text+el.value.slice(e);
-  var pos=s+text.length;
-  try{el.focus({preventScroll:true});el.setSelectionRange(pos,pos);}catch(_){}
-  HO.lastField=el;HO.lastSel=[pos,pos];
-  if(el.id==='hoNote')hoNoteInput();
+  var ed=document.getElementById('hoNote');
+  if(!ed){hoToast('請先展開「交班內容」');return;}
+  try{ed.focus({preventScroll:true});}catch(_){}
+  var sel=window.getSelection(),r=HO.lastRange;
+  if(!(r&&ed.contains(r.startContainer)))r=hoNoteEndRange(ed);
+  sel.removeAllRanges();sel.addRange(r);
+  var ok=false;try{ok=document.execCommand('insertText',false,text);}catch(_){}
+  if(!ok){r.deleteContents();var tn=document.createTextNode(text);r.insertNode(tn);r.setStartAfter(tn);r.collapse(true);sel.removeAllRanges();sel.addRange(r);}
+  hoCellify(ed);hoNoteInput();hoNoteSel();
 }
 
 /* ───────── 片語編輯器（通用：個人設定／系統設定的公版共用） ───────── */
@@ -887,6 +934,22 @@ function hoSelect(pid){
 function hoBind(){
   var root=HO.root;
   root.addEventListener('click',hoOnClick);
+  document.addEventListener('selectionchange',hoNoteSel);
+  // 格子按 Enter → 跳到下一個格子；沒有下一個就回到文字
+  root.addEventListener('keydown',function(e){
+    var t=e.target;
+    if(!(t.classList&&t.classList.contains('ho-cell'))||e.key!=='Enter')return;
+    e.preventDefault();
+    var ed=document.getElementById('hoNote'),all=ed?Array.prototype.slice.call(ed.querySelectorAll('.ho-cell')):[],ix=all.indexOf(t);
+    if(ix>=0&&ix<all.length-1)all[ix+1].focus();else{t.blur();}
+  });
+  // 貼上一律當純文字
+  root.addEventListener('paste',function(e){
+    var t=e.target;if(!t.closest||!t.closest('#hoNote')||(t.classList&&t.classList.contains('ho-cell')))return;
+    e.preventDefault();
+    var tx=(e.clipboardData||window.clipboardData).getData('text/plain');
+    if(tx)hoInsert(tx.replace(/\r/g,''));
+  });
   // 點符號按鈕時不要讓輸入框失去焦點（鍵盤才不會收起來）
   root.addEventListener('mousedown',function(e){if(e.target.closest&&e.target.closest('.ho-sym'))e.preventDefault();});
   root.addEventListener('input',hoOnInput);
@@ -941,6 +1004,7 @@ function hoBind(){
   window.addEventListener('resize',function(){if(HO.root)hoRenderFab();});
 }
 function hoTrackField(e){
+  return;
   var t=e.target;
   if((t.tagName==='TEXTAREA'||t.tagName==='INPUT')&&t.dataset&&t.dataset.phrase){HO.lastField=t;hoTrackSel(e);}
 }
@@ -950,6 +1014,7 @@ function hoTrackSel(e){
 }
 function hoOnInput(e){
   var t=e.target;
+  if(t.classList&&t.classList.contains('ho-cell')){t.style.width=Math.max(46,t.value.length*11+20)+'px';hoNoteInput();return;}
   if(t.id==='hoNote'){hoNoteInput();return;}
   if(t.id==='hoMenuQ'){HO.menu.q=t.value;var pos=t.selectionStart;hoRenderMenu();var q=document.getElementById('hoMenuQ');if(q){q.focus();try{q.setSelectionRange(pos,pos);}catch(_){}}return;}
   if(t.dataset&&t.dataset.sh){hoSheet(function(x,u){var z=u.sheets.find(function(q){return q.id===t.dataset.sh;});if(z)z.title=t.value;});return;}
@@ -995,7 +1060,6 @@ function hoOnClick(e){
     case 'mon':hoMonOpen(ds.k);break;
     case 'mon-go':hoMonGo(ds.k,ds.v);break;
     case 'mon-other':HO.m.other=!HO.m.other;hoRenderModal();break;
-    case 'jump':hoJump();break;
     // 設定視窗
     case 'm-close':hoCloseModal();break;
     case 'm-save':hoModalSave();break;
@@ -1079,7 +1143,7 @@ window._fbOnSync=function(){
 function hoOnSync(){
   if(!HO.root)return;
   var ta=document.getElementById('hoNote');
-  var typing=document.activeElement&&/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName);
+  var typing=document.activeElement&&(/^(INPUT|TEXTAREA)$/.test(document.activeElement.tagName)||document.activeElement===ta);
   if((ta&&ta.dataset.dirty==='1')||typing||HO.m||HO.page||HO.picker||HO.edit)return; // 使用者正在操作就不打斷
   hoRender();
 }
@@ -1146,6 +1210,7 @@ function hoMoveTo(target){
 /* ───────── 監測：點選後直接把項目加到「交班內容」最上面 ───────── */
 // k＝按鈕代號；direct＝點一下直接加入；opts＝需要先選的項目（點到就加入，視窗不關，可連續點）
 var HO_MON=[
+  {k:'stool',t:'大便',direct:{key:'大便',line:'大便:__'}},
   {k:'wt',t:'體重',direct:{key:'體重',line:'體重:__Kg'}},
   {k:'bg',t:'血糖',hint:'選要測血糖的時間，點到就加入。醫師指定別的時間請選「其他時間」。',
     opts:[{v:'6',t:'6'},{v:'10',t:'10'},{v:'15',t:'15'},{v:'21',t:'21'}]},
@@ -1155,7 +1220,6 @@ var HO_MON=[
   {k:'arm',t:'臂圍',hint:'選左或右，點到就加入。',opts:[{v:'左',t:'左'},{v:'右',t:'右'}],key:function(v){return v+'臂';},line:function(v){return v+'臂:__cm';}},
   {k:'waist',t:'腰圍',direct:{key:'腰圍',line:'腰圍:__cm'}},
   {k:'drain',t:'引流',rep:true,hint:'選引流管的種類，點一次加一行；同一種有好幾條就多點幾次。',opts:[{v:'pigtail',t:'pigtail'},{v:'胸管',t:'胸管'},{v:'H/V',t:'H/V'},{v:'J-P',t:'J-P'}],key:function(v){return v;},line:function(v){return v+':__ml';}},
-  {k:'stool',t:'大便',direct:{key:'大便',line:'大便:__'}}
 ];
 // 交班內容最上面那一段「監測行」的辨識（新加入的排在它們後面，維持點選順序）
 var HO_MON_LEAD=/^(體重|血糖|I\/O|U\/O|[左右][臀臂]|腰圍|大便|pigtail|胸管|H\/V|J-P)/;
@@ -1199,13 +1263,6 @@ function hoMonBg(h){
   return true;
 }
 // 跳到下一個 __ 並選取，直接輸入數字就會取代
-function hoJump(){
-  var ta=document.getElementById('hoNote');if(!ta)return;
-  var v=ta.value,from=(document.activeElement===ta)?ta.selectionEnd:0;
-  var i=v.indexOf('__',from);if(i<0)i=v.indexOf('__',0);
-  if(i<0){hoToast('沒有空格了');return;}
-  ta.focus();ta.setSelectionRange(i,i+2);HO.lastField=ta;HO.lastSel=[i,i+2];
-}
 // 舊版「體重／血糖／I/O」紀錄 → 轉成交班內容裡的文字，不遺失
 function hoMigrateVitals(){
   var d0=hoAllData(),need=Object.keys(d0).some(function(k){return d0[k]&&d0[k].vitals&&d0[k].vitals.length;});
