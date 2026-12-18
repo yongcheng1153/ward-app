@@ -182,20 +182,44 @@ function hoRestShow(d){var t=hoRestSum(d.rest);return t||'未輸入';}
 /* ───────── 預設片語 ───────── */
 function hoDefaultPhrases(){
   return [
-    {name:'同意書',items:[{label:'MRI',text:'MRI同意書'},{label:'CT',text:'CT同意書'},{label:'手術',text:'手術同意書'},{label:'輸血',text:'輸血同意書'},{label:'麻醉',text:'麻醉同意書'},{label:'侵入性檢查',text:'侵入性檢查同意書'}]},
-    {name:'檢查',items:[{label:'抽血',text:'待抽血'},{label:'心電圖',text:'待做心電圖'},{label:'X光',text:'待照X光'},{label:'超音波',text:'待做超音波'},{label:'內視鏡',text:'待做內視鏡'},{label:'NPO',text:'NPO'}]},
-    {name:'會診',items:[{label:'待會診',text:'待會診'},{label:'會診已回覆',text:'會診已回覆'},{label:'通知醫師',text:'已通知醫師'},{label:'待醫囑',text:'待醫囑'}]},
-    {name:'交班提醒',items:[{label:'防跌',text:'注意跌倒'},{label:'意識',text:'觀察意識變化'},{label:'管路',text:'注意管路滑脫'},{label:'隔離',text:'接觸隔離'},{label:'家屬說明',text:'需與家屬說明'}]},
-    {name:'給藥',items:[{label:'待給藥',text:'待給藥'},{label:'胰島素',text:'依血糖給予胰島素'},{label:'藥物調整',text:'藥物已調整'}]}
+    {name:'生命徵狀',items:[{label:'體溫',text:'體溫'},{label:'心跳',text:'心跳'},{label:'呼吸',text:'呼吸'},{label:'血壓',text:'血壓'},{label:'血氧',text:'血氧'},{label:'血糖',text:'血糖'},{label:'疼痛',text:'疼痛'}],kids:[]},
+    {name:'簽名',items:[{label:'輸血',text:'輸血'},{label:'DNR',text:'DNR'},{label:'安寧',text:'安寧'},{label:'重大',text:'重大'},{label:'身障',text:'身障'}],kids:[]},
+    {name:'護理行為',items:[{label:'拔foley',text:'拔foley'},{label:'約束',text:'約束'},{label:'自備藥',text:'自備藥'},{label:'灌腸',text:'灌腸'},{label:'IRRI',text:'IRRI'},{label:'NG引流',text:'NG引流'}],kids:[]},
+    {name:'檢查',items:[{label:'npo',text:'npo'},{label:'腹超',text:'腹超'},{label:'膀超',text:'膀超'},{label:'心超',text:'心超'},{label:'holter',text:'holter'},{label:'頸超',text:'頸超'},{label:'EEG',text:'EEG'},{label:'ABI',text:'ABI'},{label:'MRI',text:'MRI'},{label:'CT',text:'CT'},{label:'腸鏡',text:'腸鏡'},{label:'胃鏡',text:'胃鏡'},{label:'EKG',text:'EKG'},{label:'CXR',text:'CXR'},{label:'KUB',text:'KUB'},{label:'X-ray',text:'X-ray'},{label:'抽血',text:'抽血'},{label:'CT guuid',text:'CT guuid'},{label:'導管',text:'導管'}],kids:[]},
+    {name:'手術',items:[{label:'npo',text:'npo'},{label:'清瘡',text:'清瘡'},{label:'無痛腸鏡',text:'無痛腸鏡'},{label:'無痛胃鏡',text:'無痛胃鏡'},{label:'膀胱鏡',text:'膀胱鏡'},{label:'做shunt',text:'做shunt'}],kids:[]},
+    {name:'管路',items:[{label:'接清單',text:'接清單'}],kids:[]},
+    {name:'會診',items:[{label:'外科',text:'外科'},{label:'整外',text:'整外'},{label:'腎內',text:'腎內'},{label:'皮膚',text:'皮膚'},{label:'神內',text:'神內'},{label:'GI',text:'GI'},{label:'復健',text:'復健'},{label:'中醫',text:'中醫'},{label:'營養',text:'營養'},{label:'心內',text:'心內'},{label:'安寧',text:'安寧'},{label:'出服',text:'出服'},{label:'泌尿',text:'泌尿'},{label:'新代',text:'新代'},{label:'骨科',text:'骨科'},{label:'精神',text:'精神'},{label:'衰弱',text:'衰弱'},{label:'吞嚥',text:'吞嚥'},{label:'高年',text:'高年'},{label:'感染',text:'感染'},{label:'腫瘤',text:'腫瘤'},{label:'胸內',text:'胸內'},{label:'神外',text:'神外'},{label:'ENT',text:'ENT'},{label:'婦產',text:'婦產'}],kids:[]},
+    {name:'部位',items:[],kids:[{name:'臉',items:[{label:'頭',text:'頭'},{label:'眼',text:'眼'},{label:'耳',text:'耳'},{label:'鼻',text:'鼻'},{label:'嘴',text:'嘴'},{label:'舌',text:'舌'},{label:'額頭',text:'額頭'},{label:'頰',text:'頰'},{label:'下巴',text:'下巴'}],kids:[]},{name:'身',items:[{label:'頸',text:'頸'},{label:'胸',text:'胸'},{label:'腹',text:'腹'},{label:'腰',text:'腰'},{label:'肩',text:'肩'},{label:'背',text:'背'},{label:'髖',text:'髖'},{label:'尾骶',text:'尾骶'},{label:'臀',text:'臀'},{label:'鼠蹊',text:'鼠蹊'}],kids:[]},{name:'四肢',items:[],kids:[{name:'手',items:[{label:'臂',text:'臂'},{label:'肘',text:'肘'},{label:'腕',text:'腕'},{label:'掌',text:'掌'},{label:'指',text:'指'}],kids:[]},{name:'腳',items:[{label:'大腿',text:'大腿'},{label:'小腿',text:'小腿'},{label:'膝',text:'膝'},{label:'踝',text:'踝'},{label:'跟',text:'跟'},{label:'掌',text:'掌'},{label:'趾',text:'趾'}],kids:[]}]}]}
   ];
 }
 function hoPublicPhrases(){try{var x=ls(HO_PUB_KEY),p=x?JSON.parse(x):null;return Array.isArray(p)&&p.length?p:hoDefaultPhrases();}catch(e){return hoDefaultPhrases();}}
 function hoPersonalPhrases(){return hoUserObj().phrases||[];}
 // 選單看到的 = 個人片語（在前）＋公版片語（可在個人設定裡隱藏）
+// 片語是樹狀的：群組 {name,items:[{label,text}],kids:[群組…]}，層數不限
+function hoPrune(g){
+  var it=(g.items||[]).filter(function(x){return (x.text||'').trim()||(x.label||'').trim();}).map(function(x){return {label:x.label||x.text,text:x.text||x.label};});
+  var kids=(g.kids||[]).map(hoPrune).filter(Boolean);
+  if(!(g.name||'').trim()||!(it.length||kids.length))return null;
+  var o={name:g.name,items:it,kids:kids};if(g.mine)o.mine=true;return o;
+}
 function hoPhrases(){
-  var ok=function(g){g.items=(g.items||[]).filter(function(i){return (i.text||'').trim()||(i.label||'').trim();});return (g.name||'').trim()&&g.items.length;};
-  var out=hoPersonalPhrases().map(function(g){return {name:g.name,items:g.items||[],mine:true};}).filter(ok);
-  if(!hoUserObj().hidePublic)hoPublicPhrases().filter(ok).forEach(function(g){out.push(g);});
+  var out=hoPersonalPhrases().map(function(g){g=JSON.parse(JSON.stringify(g));g.mine=true;return hoPrune(g);}).filter(Boolean);
+  if(!hoUserObj().hidePublic)hoPublicPhrases().map(function(g){return hoPrune(JSON.parse(JSON.stringify(g)));}).filter(Boolean).forEach(function(g){out.push(g);});
+  return out;
+}
+function hoNodeAt(list,path){var n={name:'快捷片語',kids:list,items:[]};(path||[]).forEach(function(i){n=n.kids[i]||{name:'',kids:[],items:[]};});return n;}
+function hoMenuEntries(){
+  var node=hoNodeAt(hoPhrases(),HO.menu.path),o=[];
+  (node.kids||[]).forEach(function(k,i){o.push({t:k.name,sub:(k.items.length+k.kids.length)+' 個',group:true,k:i});});
+  (node.items||[]).forEach(function(it,i){o.push({t:it.label,sub:it.text,i:i});});
+  return o;
+}
+function hoFlatItems(list,path,crumb,out){
+  list.forEach(function(g,gi){
+    var p=path.concat(gi),c=crumb.concat(g.name);
+    g.items.forEach(function(it,ii){out.push({path:p,i:ii,it:it,crumb:c.join(' › ')});});
+    hoFlatItems(g.kids,p,c,out);
+  });
   return out;
 }
 
@@ -271,11 +295,11 @@ function hoRenderHeader(){
     +'<button class="ho-ib" data-act="close" aria-label="離開交班單">✕</button>';
 }
 
-function hoAcc(key,icon,title,summary,inner){
+function hoAcc(key,icon,title,summary,inner,extra){
   var open=!!HO.open[key];
   return '<section class="ho-acc'+(open?' open':'')+'">'
-    +'<button class="ho-acc-h" data-act="acc" data-k="'+key+'"><span class="ho-acc-i">'+icon+'</span><span class="ho-acc-t">'+title+'</span>'
-    +'<span class="ho-acc-s">'+(summary||'')+'</span><span class="ho-acc-a">'+(open?'▾':'▸')+'</span></button>'
+    +'<div class="ho-acc-hd"><button class="ho-acc-h" data-act="acc" data-k="'+key+'"><span class="ho-acc-i">'+icon+'</span><span class="ho-acc-t">'+title+'</span>'
+    +'<span class="ho-acc-s">'+(summary||'')+'</span><span class="ho-acc-a">'+(open?'▾':'▸')+'</span></button>'+(open&&extra?extra:'')+'</div>'
     +(open?'<div class="ho-acc-b">'+inner+'</div>':'')
     +'</section>';
 }
@@ -320,7 +344,7 @@ function hoRenderBody(){
     +'<button class="ho-sym ho-sym-e" data-act="sym-edit" aria-label="調整符號">✎</button></div>'
     +'<div id="hoNote" class="ho-note" contenteditable="true" spellcheck="false" autocapitalize="off" autocorrect="off" data-ph="在此輸入交班內容…" data-empty="'+(d.note?'0':'1')+'" data-pid="'+hoEsc(e.pid)+'" data-dirty="0">'+hoNoteHtml(d.note)+'</div>';
   var vsum=(!HO.open.notes&&d.note)?'有內容':'';
-  h+=hoAcc('notes','📝','交班內容',vsum,notes);
+  h+=hoAcc('notes','📝','交班內容',vsum,notes,'<button class="ho-nowb" data-act="now" data-v="t" aria-label="插入現在時間">時</button><button class="ho-nowb" data-act="now" data-v="d" aria-label="插入今天日期">日</button>');
 
   body.innerHTML=h;
   body.scrollTop=keepScroll;
@@ -410,7 +434,7 @@ var HO_O2={
   smFlow:['6','7','8','9','10','15'],
   huFi:['31','35','40','50','70','100'],huFlow:['6','8','10','15']
 };
-var HO_SYMS_DEF=['(',')','↑','↓','→','+','-','*','/','?','%'];
+var HO_SYMS_DEF=['(',')','↑','↓','→','+','-','*','/','?','%','p(  )','f/u'];
 function hoSyms(){var u=hoUserObj().syms;return (Array.isArray(u)&&u.length)?u:HO_SYMS_DEF.slice();}
 function hoOpenModal(type){
   var e=hoCur();if(!e)return;
@@ -709,31 +733,32 @@ function hoRenderFab(){
 function hoCloseMenu(){HO.menu=null;var m=document.getElementById('hoMenu');if(m){m.style.display='none';m.innerHTML='';}}
 function hoToggleMenu(){
   if(HO.menu){hoCloseMenu();return;}
-  HO.menu={level:0,g:null,q:'',view:hoUserObj().mview==='list'?'list':'wheel',sel:0,gsel:0};hoRenderMenu();
+  HO.menu={path:[],sels:[],q:'',view:hoUserObj().mview==='list'?'list':'wheel',sel:0};hoRenderMenu();
 }
 function hoRenderMenu(){
   var m=document.getElementById('hoMenu');if(!m||!HO.menu)return;
   if(HO.menu.view!=='list'){hoRenderWheel(m);return;}
   m.className='ho-menu';m.style.cssText='';
   var ph=hoPhrases(),q=HO.menu.q.trim().toLowerCase(),h='';
+  var cur=hoNodeAt(ph,HO.menu.path);
   h+='<div class="ho-mnh">'
-    +(HO.menu.level===1&&!q?'<button class="ho-mnb" data-act="fab-back">‹ '+hoEsc(ph[HO.menu.g].name)+'</button>':'<div class="ho-mnt">快捷片語</div>')
+    +(HO.menu.path.length&&!q?'<button class="ho-mnb" data-act="fab-back">‹ '+hoEsc(cur.name)+'</button>':'<div class="ho-mnt">快捷片語</div>')
     +'<button class="ho-mnv" data-act="fab-view" data-v="wheel">◎ 轉盤</button><button class="ho-mnx" data-act="fab-close" aria-label="關閉">✕</button></div>';
   h+='<input id="hoMenuQ" class="ho-mq" type="search" placeholder="搜尋片語…" value="'+hoEsc(HO.menu.q)+'" autocomplete="off">';
   h+='<div class="ho-mnl">';
   if(q){
     var any=false;
-    ph.forEach(function(g,gi){g.items.forEach(function(it,ii){
-      if((g.name+it.label+it.text).toLowerCase().indexOf(q)<0)return;
+    hoFlatItems(ph,[],[],[]).forEach(function(r){
+      if((r.crumb+r.it.label+r.it.text).toLowerCase().indexOf(q)<0)return;
       any=true;
-      h+='<button class="ho-mni" data-act="fab-pick" data-g="'+gi+'" data-i="'+ii+'"><span>'+hoEsc(it.label)+'</span><small>'+hoEsc(g.name)+'</small></button>';
-    });});
+      h+='<button class="ho-mni" data-act="fab-pick" data-sp="'+r.path.join('.')+'" data-i="'+r.i+'"><span>'+hoEsc(r.it.label)+'</span><small>'+hoEsc(r.crumb)+'</small></button>';
+    });
     if(!any)h+='<div class="ho-dempty">找不到符合的片語</div>';
-  } else if(HO.menu.level===0){
-    ph.forEach(function(g,gi){h+='<button class="ho-mni" data-act="fab-group" data-g="'+gi+'"><span>'+hoEsc(g.name)+'</span><small>'+g.items.length+' ›</small></button>';});
   } else {
-    var g=ph[HO.menu.g];
-    g.items.forEach(function(it,ii){h+='<button class="ho-mni" data-act="fab-pick" data-g="'+HO.menu.g+'" data-i="'+ii+'"><span>'+hoEsc(it.label)+'</span><small>'+hoEsc(it.text)+'</small></button>';});
+    hoMenuEntries().forEach(function(en){
+      if(en.group)h+='<button class="ho-mni" data-act="fab-group" data-k="'+en.k+'"><span>'+hoEsc(en.t)+'</span><small>'+hoEsc(en.sub)+' ›</small></button>';
+      else h+='<button class="ho-mni" data-act="fab-pick" data-i="'+en.i+'"><span>'+hoEsc(en.t)+'</span><small>'+hoEsc(en.sub)+'</small></button>';
+    });
   }
   h+='</div><button class="ho-mne" data-act="phr-edit">✎ 編輯片語</button>';
   m.innerHTML=h;m.style.display='block';
@@ -747,19 +772,14 @@ function hoRenderMenu(){
   else{m.style.bottom=(H-HO.fab.y+8)+'px';m.style.top='auto';m.style.maxHeight=(HO.fab.y-16)+'px';}
 }
 /* ───────── 轉盤式片語選單（右側半圓，像相機焦距轉盤） ───────── */
-function hoWheelItems(){
-  var ph=hoPhrases(),mn=HO.menu;
-  if(mn.level===0)return ph.map(function(g,i){return {t:g.name,sub:g.items.length+' 個片語',g:i,i:i};});
-  var g=ph[mn.g];if(!g)return [];
-  return g.items.map(function(it,i){return {t:it.label,sub:it.text,g:mn.g,i:i};});
-}
+function hoWheelItems(){return hoMenuEntries();}
 function hoRenderWheel(m){
   var mn=HO.menu,items=hoWheelItems(),n=items.length,ph=hoPhrases(),STEP=15;
   var W=window.innerWidth,H=window.innerHeight;
   var R=Math.round(Math.min(250,W*0.62,H*0.44)),cy=Math.round(H/2);
   m.className='ho-menu ho-wheel';m.style.cssText='';
   var sel=Math.max(0,Math.min(n-1,mn.sel||0));mn.sel=sel;
-  var title=mn.level===0?'快捷片語':(ph[mn.g]?ph[mn.g].name:'');
+  var title=hoNodeAt(ph,mn.path).name;
   var h='<div class="ho-wback" data-act="fab-close"></div>'
     +'<div class="ho-wdisc" style="width:'+(2*R)+'px;height:'+(2*R)+'px;top:'+(cy-R)+'px;right:'+(-R)+'px"></div>'
     +'<div class="ho-wptr" style="top:'+(cy-8)+'px;right:'+R+'px"></div>'
@@ -771,7 +791,7 @@ function hoRenderWheel(m){
   h+='</div>'
     +'<div class="ho-wdisc ho-whit" style="width:'+(2*R)+'px;height:'+(2*R)+'px;top:'+(cy-R)+'px;right:'+(-R)+'px"></div>'
     +'<div class="ho-wbub" style="top:'+cy+'px;right:'+(R+22)+'px;width:'+Math.max(104,Math.min(220,W-R-40))+'px"></div>'
-    +'<div class="ho-wbar top">'+(mn.level===1?'<button class="ho-wpill" data-act="fab-back">‹ '+hoEsc(title)+'</button>':'<span class="ho-wpill ho-wttl">'+hoEsc(title)+'</span>')+'<button class="ho-wx" data-act="fab-close" aria-label="關閉">✕</button></div>'
+    +'<div class="ho-wbar top">'+(mn.path.length?'<button class="ho-wpill" data-act="fab-back">‹ '+hoEsc(title)+'</button>':'<span class="ho-wpill ho-wttl">'+hoEsc(title)+'</span>')+'<button class="ho-wx" data-act="fab-close" aria-label="關閉">✕</button></div>'
     +'<div class="ho-wbar bot"><button class="ho-wpill" data-act="fab-view" data-v="list">☰ 清單/搜尋</button><button class="ho-wpill" data-act="phr-edit">✎ 編輯</button></div>';
   m.innerHTML=h;m.style.display='block';
   var dial=m.querySelector('.ho-wdial'),hit=m.querySelector('.ho-whit'),bub=m.querySelector('.ho-wbub'),els=dial.querySelectorAll('.ho-wi');
@@ -779,7 +799,7 @@ function hoRenderWheel(m){
   function showBub(){
     if(!n){bub.innerHTML='<b>這一組還沒有片語</b><em>點右下「✎ 編輯」新增</em>';return;}
     var it=items[cur];
-    bub.innerHTML='<b>'+hoEsc(it.t)+'</b>'+(mn.level===1?'<div>'+hoEsc(it.sub)+'</div>':'<div>'+hoEsc(it.sub)+'</div>')+'<em>'+(mn.level===0?'點黃色項目打開':'點黃色項目插入')+'</em>';
+    bub.innerHTML='<b>'+hoEsc(it.t)+'</b><div>'+(it.group?'下一層有 '+hoEsc(it.sub):hoEsc(it.sub))+'</div><em>'+(it.group?'點黃色項目打開':'點黃色項目插入')+'</em>';
   }
   function paint(p,anim){
     dial.style.transition=anim?'transform .26s cubic-bezier(.2,.8,.2,1)':'none';
@@ -789,8 +809,9 @@ function hoRenderWheel(m){
     if(s!==cur){cur=s;mn.sel=s;showBub();try{if(navigator.vibrate)navigator.vibrate(6);}catch(_){}}
   }
   function confirm(i){
-    if(mn.level===0){mn.gsel=i;mn.g=items[i].g;mn.level=1;mn.sel=0;hoRenderMenu();}
-    else{var it=ph[mn.g].items[i];hoCloseMenu();hoInsert(it.text);}
+    var en=items[i];
+    if(en.group){mn.sels.push(i);mn.path.push(en.k);mn.sel=0;hoRenderMenu();}
+    else{var nd=hoNodeAt(ph,mn.path);hoCloseMenu();hoInsert(nd.items[en.i].text);}
   }
   function clampP(p){return Math.max(-8,Math.min((n-1)*STEP+8,p));}
   if(n){
@@ -840,64 +861,151 @@ function hoInsert(text){
   sel.removeAllRanges();sel.addRange(r);
   var ok=false;try{ok=document.execCommand('insertText',false,text);}catch(_){}
   if(!ok){r.deleteContents();var tn=document.createTextNode(text);r.insertNode(tn);r.setStartAfter(tn);r.collapse(true);sel.removeAllRanges();sel.addRange(r);}
-  hoCellify(ed);hoNoteInput();hoNoteSel();
+  hoCellify(ed);
+  hoNoteInput();hoNoteSel();
 }
 
 /* ───────── 片語編輯器（通用：個人設定／系統設定的公版共用） ───────── */
 // cfg: {get:()=>groups, set:(groups)=>void, extra:(box)=>html（可選）, onExtra:(act,box,re)=>void}
 function hoPhraseEditor(box,cfg){
-  var openIdx=null;
-  function render(){
-    var ph=cfg.get();
-    var h=(cfg.extra?cfg.extra():'')+'<div class="ho-pe">';
-    ph.forEach(function(g,gi){
-      var open=openIdx===gi;
-      h+='<div class="ho-eg'+(open?' open':'')+'"><button type="button" class="ho-eg-h" data-pe="toggle" data-g="'+gi+'"><b>'+hoEsc(g.name)+'</b><small>'+g.items.length+' 個</small><span>'+(open?'▾':'▸')+'</span></button>';
-      if(open){
-        h+='<div class="ho-eg-b"><label class="ho-el">群組名稱（第一層）<input class="ho-in" data-pi="gname" data-g="'+gi+'" value="'+hoEsc(g.name)+'"></label>';
-        g.items.forEach(function(it,ii){
-          h+='<div class="ho-ei"><input class="ho-in" data-pi="label" data-g="'+gi+'" data-i="'+ii+'" value="'+hoEsc(it.label)+'" placeholder="選項名稱（第二層）">'
-            +'<input class="ho-in" data-pi="text" data-g="'+gi+'" data-i="'+ii+'" value="'+hoEsc(it.text)+'" placeholder="插入的文字">'
-            +'<button type="button" class="ho-x" data-pe="del-item" data-g="'+gi+'" data-i="'+ii+'" aria-label="刪除">✕</button></div>';
-        });
-        h+='<div class="ho-eact"><button type="button" class="ho-btn" data-pe="add-item" data-g="'+gi+'">＋新增選項</button><button type="button" class="ho-btn ho-btn-d" data-pe="del-group" data-g="'+gi+'">刪除群組</button></div></div>';
-      }
-      h+='</div>';
+  var open={},batchKey=null,MAXD=5;
+  function norm(list){list.forEach(function(n){n.items=n.items||[];n.kids=n.kids||[];norm(n.kids);});return list;}
+  function get(){return norm(cfg.get());}
+  function P(sv){return (sv===undefined||sv==='')?[]:String(sv).split('.').map(Number);}
+  function nodeAt(ph,path){var n={kids:ph,items:[]};path.forEach(function(i){n=n.kids[i];});return n;}
+  function remap(parent,perm){ // 群組順序或數量改變時，讓展開狀態跟著走
+    var pk=parent.join('.'),d=parent.length,no={};
+    Object.keys(open).forEach(function(k){
+      var a=k.split('.');
+      if(a.length>d&&a.slice(0,d).join('.')===pk){var ni=perm[+a[d]];if(ni===undefined||ni<0)return;a[d]=ni;no[a.join('.')]=open[k];}
+      else no[k]=open[k];
     });
-    h+='<button type="button" class="ho-btn" data-pe="add-group" style="margin:10px 0;width:100%">＋新增群組</button></div>';
+    open=no;
+  }
+  function nodeH(n,path){
+    var key=path.join('.'),isOpen=!!open[key],depth=path.length,cnt=n.items.length+n.kids.length;
+    var h='<div class="ho-eg ho-sr'+(isOpen?' open':'')+'"><div class="ho-eg-h"><span class="ho-dh" aria-label="拖曳排序">⋮⋮</span>'
+      +'<button type="button" class="ho-eg-t" data-pe="toggle" data-p="'+key+'"><b>'+hoEsc(n.name)+'</b><small>'+cnt+' 個</small><span>'+(isOpen?'▾':'▸')+'</span></button></div>';
+    if(isOpen){
+      h+='<div class="ho-eg-b"><label class="ho-el">名稱（第 '+depth+' 層）<input class="ho-in" data-pi="gname" data-p="'+key+'" value="'+hoEsc(n.name)+'"></label>';
+      if(n.kids.length){
+        h+='<div class="ho-sec">下一層群組</div><div class="ho-list" data-lst="kids" data-p="'+key+'">'+n.kids.map(function(k,ki){return nodeH(k,path.concat(ki));}).join('')+'</div>';
+      }
+      if(n.items.length){
+        h+='<div class="ho-sec">選項（點選後插入的文字）</div><div class="ho-list" data-lst="items" data-p="'+key+'">'+n.items.map(function(it,ii){
+          return '<div class="ho-ei ho-sr"><span class="ho-dh" aria-label="拖曳排序">⋮⋮</span>'
+            +'<input class="ho-in" data-pi="label" data-p="'+key+'" data-i="'+ii+'" value="'+hoEsc(it.label)+'" placeholder="選項名稱">'
+            +'<input class="ho-in" data-pi="text" data-p="'+key+'" data-i="'+ii+'" value="'+hoEsc(it.text)+'" placeholder="插入的文字（可留空＝同名稱）">'
+            +'<button type="button" class="ho-x" data-pe="del-item" data-p="'+key+'" data-i="'+ii+'" aria-label="刪除">✕</button></div>';
+        }).join('')+'</div>';
+      }
+      if(batchKey===key){
+        h+='<div class="ho-batch"><textarea id="hoBatch" class="ho-in" rows="3" placeholder="一次貼上多個選項，用 / 、 , 或換行分開"></textarea><div class="ho-eact"><button type="button" class="ho-btn" data-pe="batch-cancel">取消</button><button type="button" class="ho-btn ho-btn-p" data-pe="batch-go" data-p="'+key+'">加入</button></div></div>';
+      }
+      h+='<div class="ho-eact"><button type="button" class="ho-btn" data-pe="add-item" data-p="'+key+'">＋選項</button><button type="button" class="ho-btn" data-pe="batch" data-p="'+key+'">＋批次</button>'
+        +(depth<MAXD?'<button type="button" class="ho-btn" data-pe="add-sub" data-p="'+key+'">＋下一層</button>':'')+'</div>'
+        +'<div class="ho-eact"><button type="button" class="ho-btn ho-btn-d" data-pe="del-node" data-p="'+key+'">刪除「'+hoEsc(n.name)+'」</button></div></div>';
+    }
+    return h+'</div>';
+  }
+  function render(){
+    var ph=get();
+    var h=(cfg.extra?cfg.extra():'')+'<div class="ho-pe"><div class="ho-hint2">按住 ⋮⋮ 上下拖曳可以調整順序；群組裡可以再加「下一層」，層數不限（最多 '+MAXD+' 層）。</div>'
+      +'<div class="ho-list" data-lst="kids" data-p="">'+ph.map(function(n,i){return nodeH(n,[i]);}).join('')+'</div>';
+    h+='<button type="button" class="ho-btn" data-pe="add-group" style="margin:10px 0;width:100%">＋新增群組（第 1 層）</button></div>';
     box.innerHTML=h;
   }
   box.onclick=function(e){
     var a=e.target.closest('[data-pe],[data-px]');if(!a||!box.contains(a))return;
     var ds=a.dataset;
     if(ds.px){if(cfg.onExtra)cfg.onExtra(ds.px,render);return;}
-    var ph=cfg.get(),g=ph[+ds.g];
+    var ph=get(),path=P(ds.p),node=(ds.p!==undefined)?nodeAt(ph,path):null;
     switch(ds.pe){
-      case 'toggle':openIdx=(openIdx===+ds.g)?null:+ds.g;break;
-      case 'add-group':ph.push({name:'新群組',items:[{label:'',text:''}]});openIdx=ph.length-1;cfg.set(ph);break;
-      case 'add-item':g.items.push({label:'',text:''});cfg.set(ph);break;
-      case 'del-item':g.items.splice(+ds.i,1);cfg.set(ph);break;
-      case 'del-group':
-        showConfirm('刪除「'+g.name+'」群組與其中所有選項？',function(ok){if(!ok)return;ph.splice(+ds.g,1);openIdx=null;cfg.set(ph);render();},'刪除');
-        return;
+      case 'toggle':open[ds.p]=!open[ds.p];break;
+      case 'add-group':ph.push({name:'新群組',items:[{label:'',text:''}],kids:[]});open[String(ph.length-1)]=true;cfg.set(ph);break;
+      case 'add-sub':node.kids.push({name:'新群組',items:[{label:'',text:''}],kids:[]});open[ds.p]=true;open[ds.p+'.'+(node.kids.length-1)]=true;cfg.set(ph);break;
+      case 'add-item':node.items.push({label:'',text:''});cfg.set(ph);break;
+      case 'batch':batchKey=ds.p;break;
+      case 'batch-cancel':batchKey=null;break;
+      case 'batch-go':{
+        var ta=box.querySelector('#hoBatch'),parts=(ta?ta.value:'').split(/[\/、,，\n]+/).map(function(x){return x.trim();}).filter(Boolean);
+        if(!parts.length){hoToast('先貼上要加入的選項');return;}
+        parts.forEach(function(x){node.items.push({label:x,text:x});});
+        batchKey=null;cfg.set(ph);hoToast('已加入 '+parts.length+' 個選項');break;}
+      case 'del-item':node.items.splice(+ds.i,1);cfg.set(ph);break;
+      case 'del-node':{
+        var par=nodeAt(ph,path.slice(0,-1)),idx=path[path.length-1],nm=node.name;
+        showConfirm('刪除「'+nm+'」和裡面所有選項、下一層？',function(ok){
+          if(!ok)return;
+          par.kids.splice(idx,1);
+          var perm={};for(var o=0;o<par.kids.length+1;o++)perm[o]=o<idx?o:(o===idx?-1:o-1);
+          delete open[ds.p];remap(path.slice(0,-1),perm);
+          cfg.set(ph);render();
+        },'刪除');
+        return;}
     }
     render();
   };
   box.oninput=function(e){
     var t=e.target;if(!t.dataset||!t.dataset.pi)return;
-    var ph=cfg.get(),g=ph[+t.dataset.g];if(!g)return;
-    if(t.dataset.pi==='gname')g.name=t.value;
-    else if(g.items[+t.dataset.i])g.items[+t.dataset.i][t.dataset.pi]=t.value;
+    var ph=get(),node=nodeAt(ph,P(t.dataset.p));if(!node)return;
+    if(t.dataset.pi==='gname')node.name=t.value;
+    else if(node.items[+t.dataset.i])node.items[+t.dataset.i][t.dataset.pi]=t.value;
     cfg.set(ph);
   };
+  // 拖曳排序：按住 ⋮⋮ 上下拖，放開後依位置重排（只能在同一層內移動）
+  function scrollParent(el){
+    for(var n=el.parentNode;n&&n!==document.body;n=n.parentNode){var o=getComputedStyle(n).overflowY;if((o==='auto'||o==='scroll')&&n.scrollHeight>n.clientHeight)return n;}
+    return null;
+  }
+  box.addEventListener('pointerdown',function(e){
+    var hd=e.target.closest&&e.target.closest('.ho-dh');if(!hd||!box.contains(hd))return;
+    e.preventDefault();
+    var row=hd.closest('.ho-sr'),list=row.parentNode;
+    var rows=[].slice.call(list.children).filter(function(c){return c.classList.contains('ho-sr');});
+    var from=rows.indexOf(row),others=rows.filter(function(r){return r!==row;});
+    var startY=e.clientY,lastY=startY,scrolled=0,pos=from,sp=scrollParent(list),timer=null;
+    row.classList.add('ho-dragging');
+    try{hd.setPointerCapture(e.pointerId);}catch(_){}
+    function mark(){
+      others.forEach(function(r){r.classList.remove('ho-drop','ho-drop-end');});
+      var n=0;others.forEach(function(r){var b=r.getBoundingClientRect();if(lastY>b.top+b.height/2)n++;});
+      pos=n;
+      if(n<others.length)others[n].classList.add('ho-drop');else if(others.length)others[others.length-1].classList.add('ho-drop-end');
+    }
+    function upd(){row.style.transform='translateY('+(lastY-startY+scrolled)+'px)';mark();}
+    function tick(){
+      var top=sp?sp.getBoundingClientRect().top:0,bot=sp?sp.getBoundingClientRect().bottom:window.innerHeight,dy=0;
+      if(lastY<top+70)dy=-12;else if(lastY>bot-70)dy=12;
+      if(!dy)return;
+      var before=sp?sp.scrollTop:window.pageYOffset;
+      if(sp)sp.scrollTop+=dy;else window.scrollBy(0,dy);
+      var after=sp?sp.scrollTop:window.pageYOffset;scrolled+=after-before;upd();
+    }
+    timer=setInterval(tick,30);
+    function mv(ev){lastY=ev.clientY;upd();}
+    function end(ev){
+      clearInterval(timer);
+      hd.removeEventListener('pointermove',mv);hd.removeEventListener('pointerup',end);hd.removeEventListener('pointercancel',end);
+      row.classList.remove('ho-dragging');row.style.transform='';
+      others.forEach(function(r){r.classList.remove('ho-drop','ho-drop-end');});
+      if(ev.type==='pointercancel'||pos===from)return;
+      var ph=get(),pp=P(list.dataset.p),par=nodeAt(ph,pp),arr=(list.dataset.lst==='kids')?par.kids:par.items;
+      var mv1=arr.splice(from,1)[0];arr.splice(pos,0,mv1);
+      if(list.dataset.lst==='kids'){
+        var order=[];for(var q=0;q<rows.length;q++)if(q!==from)order.push(q);order.splice(pos,0,from);
+        var perm={};order.forEach(function(oi,ni){perm[oi]=ni;});remap(pp,perm);
+      }
+      cfg.set(ph);render();
+    }
+    hd.addEventListener('pointermove',mv);hd.addEventListener('pointerup',end);hd.addEventListener('pointercancel',end);
+    upd();
+  });
   render();
 }
-// 整理：去掉空白項目與沒名稱的群組
+// 整理：去掉空白項目與沒名稱的群組（含下一層）
 function hoCleanPhrases(ph){
-  return (ph||[]).map(function(g){
-    g.items=(g.items||[]).filter(function(i){return (i.label||'').trim()||(i.text||'').trim();}).map(function(i){if(!i.text)i.text=i.label;if(!i.label)i.label=i.text;return i;});
-    return g;
-  }).filter(function(g){return (g.name||'').trim();});
+  return (ph||[]).map(function(g){return hoPrune(JSON.parse(JSON.stringify(g)));}).filter(Boolean);
 }
 // 個人片語（交班單內）
 function hoOpenEditor(){
@@ -951,7 +1059,7 @@ function hoBind(){
     if(tx)hoInsert(tx.replace(/\r/g,''));
   });
   // 點符號按鈕時不要讓輸入框失去焦點（鍵盤才不會收起來）
-  root.addEventListener('mousedown',function(e){if(e.target.closest&&e.target.closest('.ho-sym'))e.preventDefault();});
+  root.addEventListener('mousedown',function(e){if(e.target.closest&&e.target.closest('.ho-sym,.ho-nowb'))e.preventDefault();});
   root.addEventListener('input',hoOnInput);
   root.addEventListener('change',hoOnChange);
   root.addEventListener('focusin',hoTrackField);
@@ -1089,10 +1197,15 @@ function hoOnClick(e){
     case 'mnone':HO.m.s.none=!HO.m.s.none;hoRenderModal();break;
     // 片語選單
     case 'fab-close':hoCloseMenu();break;
-    case 'fab-group':HO.menu.level=1;HO.menu.g=+ds.g;hoRenderMenu();break;
-    case 'fab-back':HO.menu.level=0;HO.menu.sel=HO.menu.gsel||0;hoRenderMenu();break;
+    case 'fab-group':HO.menu.sels.push(0);HO.menu.path.push(+ds.k);HO.menu.sel=0;hoRenderMenu();break;
+    case 'fab-back':HO.menu.path.pop();HO.menu.sel=HO.menu.sels.pop()||0;hoRenderMenu();break;
     case 'fab-view':HO.menu.view=ds.v==='list'?'list':'wheel';hoUserPatch({mview:HO.menu.view});hoRenderMenu();break;
-    case 'fab-pick':{var it=hoPhrases()[+ds.g].items[+ds.i];hoCloseMenu();hoInsert(it.text);break;}
+    case 'fab-pick':{
+      var sp=(ds.sp!==undefined)?(ds.sp===''?[]:ds.sp.split('.').map(Number)):HO.menu.path;
+      var it=hoNodeAt(hoPhrases(),sp).items[+ds.i];if(!it)break;
+      hoCloseMenu();hoInsert(it.text);break;}
+    case 'now':{var dt=new Date(),z=function(n){return (n<10?'0':'')+n;};
+      hoInsert(ds.v==='t'?z(dt.getHours())+':'+z(dt.getMinutes()):z(dt.getMonth()+1)+'/'+z(dt.getDate()));break;}
     case 'phr-edit':hoOpenEditor();break;
     // 片語編輯器
     case 'e-done':{
