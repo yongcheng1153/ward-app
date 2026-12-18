@@ -4,10 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>A1病房管理系統</title>
-<link rel="icon" type="image/svg+xml" href="icons/icon.svg?v=6">
-<link rel="alternate icon" href="icons/favicon.ico?v=6">
-<link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png?v=6">
-<link rel="manifest" href="manifest.webmanifest?v=6">
+<link rel="icon" type="image/svg+xml" href="icons/icon.svg?v=8">
+<link rel="alternate icon" href="icons/favicon.ico?v=8">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png?v=8">
+<link rel="manifest" href="manifest.webmanifest?v=8">
 <meta name="theme-color" content="#0e7490">
 <meta name="apple-mobile-web-app-title" content="A1病房">
 <script>
@@ -29,9 +29,10 @@ window.__showLoadFails=function(){
 document.addEventListener('DOMContentLoaded',function(){window.__showLoadFails();});
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<link rel="stylesheet" href="style.css?v=6" onerror="__loadFail(this.src||this.href)">
-<link rel="stylesheet" href="modules/clinical-handover.css?v=6" onerror="__loadFail(this.src||this.href)">
-<script src="vendor/docx.iife.js?v=6" onerror="__loadFail(this.src||this.href)"></script>
+<link rel="stylesheet" href="style.css?v=8" onerror="__loadFail(this.src||this.href)">
+<link rel="stylesheet" href="modules/clinical-handover.css?v=8" onerror="__loadFail(this.src||this.href)">
+<link rel="stylesheet" href="modules/clinical-notes.css?v=8" onerror="__loadFail(this.src||this.href)">
+<script src="vendor/docx.iife.js?v=8" onerror="__loadFail(this.src||this.href)"></script>
 <!-- Firebase SDK (module) -->
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
@@ -401,6 +402,15 @@ authReady.then(()=>pullAll()).then(()=>{
           <span id="hoUserArrow" style="color:#15803d;font-size:18px;">▸</span>
         </div>
         <div id="hoUserBody" style="display:none;margin-top:14px;"></div>
+      </div>
+
+      <!-- 紀錄快速生成公版 -->
+      <div style="border:2px solid #bbf7d0;border-radius:12px;padding:16px;margin-bottom:14px;background:#f0fdf4;">
+        <div style="display:flex;align-items:center;justify-content:space-between;cursor:pointer;user-select:none;" onclick="toggleNqAdmin()">
+          <div style="font-size:15px;font-weight:700;color:#15803d;">⚡ 紀錄快速生成公版（DART）</div>
+          <span id="nqAdminArrow" style="color:#15803d;font-size:18px;">▸</span>
+        </div>
+        <div id="nqAdminBody" style="display:none;margin-top:14px;"></div>
       </div>
 
       <!-- 清單管理 折疊區塊 -->
@@ -814,32 +824,33 @@ authReady.then(()=>pullAll()).then(()=>{
   </div>
 </div>
 
-<script src="modules/nurse-list.js?v=6" onerror="__loadFail(this.src||this.href)"></script>
-<script src="core/storage.js?v=6" onerror="__loadFail(this.src||this.href)"></script>
-<script src="core/login.js?v=6" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/morning.js?v=6" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/home.js?v=6" onerror="__loadFail(this.src||this.href)"></script>
-<script src="core/sync-status.js?v=6" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/admin-ui.js?v=6" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/a-table.js?v=6" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/a-detail.js?v=6" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/a-popup.js?v=6" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/admin.js?v=6" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/backup.js?v=6" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/report-check.js?v=6" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/stat-list.js?v=6" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/b-core.js?v=6" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/b-popups.js?v=6" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/b-stats-transfer.js?v=6" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/b-log.js?v=6" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/audit-report.js?v=6" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/stats-home.js?v=6" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/restraint-report.js?v=6" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/pslot.js?v=6" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/wound-report.js?v=6" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/nodc-report.js?v=6" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/clinical.js?v=6" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/clinical-handover.js?v=6" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/nurse-list.js?v=8" onerror="__loadFail(this.src||this.href)"></script>
+<script src="core/storage.js?v=8" onerror="__loadFail(this.src||this.href)"></script>
+<script src="core/login.js?v=8" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/morning.js?v=8" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/home.js?v=8" onerror="__loadFail(this.src||this.href)"></script>
+<script src="core/sync-status.js?v=8" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/admin-ui.js?v=8" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/a-table.js?v=8" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/a-detail.js?v=8" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/a-popup.js?v=8" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/admin.js?v=8" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/backup.js?v=8" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/report-check.js?v=8" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/stat-list.js?v=8" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/b-core.js?v=8" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/b-popups.js?v=8" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/b-stats-transfer.js?v=8" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/b-log.js?v=8" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/audit-report.js?v=8" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/stats-home.js?v=8" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/restraint-report.js?v=8" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/pslot.js?v=8" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/wound-report.js?v=8" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/nodc-report.js?v=8" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/clinical.js?v=8" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/clinical-handover.js?v=8" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/clinical-notes.js?v=8" onerror="__loadFail(this.src||this.href)"></script>
 
 
 </div><!-- end module-form -->
