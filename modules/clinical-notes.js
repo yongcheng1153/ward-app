@@ -1,95 +1,142 @@
 /* modules/clinical-notes.js — 臨床區 2. 紀錄快速生成（DART）
-   流程：選病人（來自交班單負責名單）→ 選焦點 → 回答該焦點的問題 → 產生 D／A／R／T，各自一顆「複製」。
-   ‧ D（Data）當下由「積木」組出：GCS、氧氣（取自交班單）＋ 該焦點的問題答案，
-     排列順序與連接詞（每個積木的「前文字／後文字」）在設定的公版裡調整。D 不存檔。
-   ‧ A／R／T 是條列式預設句（首行不加「1.」，第二行起自動加「2.」「3.」…），
-     公版在設定，每位使用者可以自己改，存在自己的雲端資料裡（和交班單同一份使用者資料 nqArt）。
-   ‧ 焦點與問題寫在 NQ_FOCI（程式裡），要新增焦點／問題請改這裡。
-   依賴：clinical.js（註冊表）、clinical-handover.js（使用者、負責名單、GCS／氧氣）。 */
+   流程：選病人（交班單負責名單）→ 選焦點 → 回答該焦點的問題（依回答會增減題目）→ 產生 D／A／R／T，各自一顆「複製」。
+   ‧ 焦點、問題、句子、條件全部是「資料」（格式說明見 clinical-notes-data.js），不寫死在程式裡；
+     在「系統管理 → 紀錄快速生成公版」可以直接改（clinical-notes-edit.js），存在雲端 ward_nq_foci。
+   ‧ 每一句可以有「出現條件」（例如：病人有用抗生素才出現），句子裡可以放答案、整段可略的文字、條件文字。
+   ‧ 每個段落產生後自動編號：第一句不加「1.」（醫院系統會自動補），第二句起加「2.」「3.」…
+   ‧ A／R／T 每位使用者可以改成自己的版本（user.nqArt，存在自己的雲端資料）；D 不存檔，當下產生。
+   依賴：clinical.js、clinical-handover.js（使用者、負責名單、GCS／氧氣）、clinical-notes-data.js。 */
 
-var NQ_KEY_D='ward_nq_d';       // 公版：各焦點的 D 積木排列  { 焦點id: [ {c,pre,post} ] }
-var NQ_KEY_ART='ward_nq_art';   // 公版：各焦點的 ART 預設句  { 焦點id: {A:[],R:[],T:[]} }
+var NQ_KEY_F='ward_nq_foci';
 
-/* ───────── 焦點與問題（目前是「範例」，正式內容之後換成醫院的焦點） ─────────
-   q 題型：num 數字（unit 單位）｜text 文字｜choice 單選｜multi 複選
-   phrase：答案放進 D 時的寫法，{v} 會換成答案（數字會自動加上單位）
-   d：D 積木預設排列。c 可以是 'gcs'、'o2'、'q:題目id'；pre／post 是前後的文字，這個積木沒資料時會整塊略過
-   art：A／R／T 預設句 */
-var NQ_FOCI=[
-  {id:'pain',name:'疼痛（範例）',
-   q:[
-    {id:'site',label:'疼痛部位',type:'multi',opts:['頭','頸','胸','腹','腰背','上肢','下肢'],sample:'腹'},
-    {id:'score',label:'疼痛指數（0–10）',type:'num',unit:'分',sample:'7分'},
-    {id:'kind',label:'疼痛性質',type:'choice',opts:['刺痛','悶痛','抽痛','絞痛','灼熱痛'],sample:'絞痛'}
-   ],
-   d:[{c:'gcs',pre:'意識',post:'，'},{c:'o2',pre:'氧氣使用',post:'，'},{c:'q:site',pre:'主訴',post:'疼痛，'},{c:'q:kind',pre:'為',post:'，'},{c:'q:score',pre:'疼痛指數',post:'。'}],
-   art:{A:['評估疼痛部位、性質及強度','依醫囑給予止痛藥並觀察藥效'],R:['疼痛指數降至＿分'],T:['指導疼痛時主動告知護理人員']}},
-  {id:'fever',name:'發燒（範例）',
-   q:[
-    {id:'temp',label:'體溫',type:'num',unit:'℃',sample:'38.5℃'},
-    {id:'chill',label:'畏寒／寒顫',type:'choice',opts:['有畏寒','有寒顫','無'],sample:'有畏寒'}
-   ],
-   d:[{c:'gcs',pre:'意識',post:'，'},{c:'q:temp',pre:'測得體溫',post:'，'},{c:'q:chill',pre:'',post:'。'}],
-   art:{A:['依醫囑給予退燒藥','予溫水拭浴並鼓勵多喝水'],R:['體溫降至＿℃'],T:['衛教發燒時注意水分補充']}}
-];
-function nqFocus(id){return NQ_FOCI.filter(function(f){return f.id===id;})[0]||null;}
-
-/* ───────── 公版／個人資料 ───────── */
-function nqLoad(key){try{var x=ls(key);var o=x?JSON.parse(x):{};return (o&&typeof o==='object')?o:{};}catch(e){return {};}}
+/* ───────── 資料存取 ───────── */
 function nqClone(x){return JSON.parse(JSON.stringify(x));}
-function nqGetD(fid){var p=nqLoad(NQ_KEY_D)[fid],f=nqFocus(fid);return nqClone((Array.isArray(p)&&p.length)?p:(f?f.d:[]));}
-function nqSaveD(fid,parts){var o=nqLoad(NQ_KEY_D);o[fid]=parts;lsSet(NQ_KEY_D,JSON.stringify(o));}
-function nqResetD(fid){var o=nqLoad(NQ_KEY_D);delete o[fid];lsSet(NQ_KEY_D,JSON.stringify(o));}
-function nqNormArt(a){a=a||{};return {A:(a.A||[]).slice(),R:(a.R||[]).slice(),T:(a.T||[]).slice()};}
-function nqPubArt(fid){var p=nqLoad(NQ_KEY_ART)[fid],f=nqFocus(fid);return nqNormArt(p||(f?f.art:null));}
-function nqSavePubArt(fid,a){var o=nqLoad(NQ_KEY_ART);o[fid]=nqNormArt(a);lsSet(NQ_KEY_ART,JSON.stringify(o));}
-function nqResetPubArt(fid){var o=nqLoad(NQ_KEY_ART);delete o[fid];lsSet(NQ_KEY_ART,JSON.stringify(o));}
-function nqMyArt(fid){var u=(hoUserObj().nqArt)||{};return u[fid]?nqNormArt(u[fid]):null;}
-function nqGetArt(fid){return nqMyArt(fid)||nqPubArt(fid);}
-function nqSaveMyArt(fid,a){var u=nqClone(hoUserObj().nqArt||{});u[fid]=nqNormArt(a);hoUserPatch({nqArt:u});}
+function nqFoci(){
+  try{var x=ls(NQ_KEY_F);if(x){var a=JSON.parse(x);if(Array.isArray(a)&&a.length)return a;}}catch(e){}
+  return nqClone(NQ_DEFAULT_FOCI);
+}
+function nqSaveFoci(a){lsSet(NQ_KEY_F,JSON.stringify(a));}
+function nqFocus(id){return nqFoci().filter(function(f){return f.id===id;})[0]||null;}
+function nqDefaultFocus(id){return nqClone(NQ_DEFAULT_FOCI.filter(function(f){return f.id===id;})[0]||null);}
+function nqLineObj(l){return (typeof l==='string')?{t:l}:l;}
+function nqMyArt(fid){
+  var u=(hoUserObj().nqArt)||{},m=u[fid];if(!m||typeof m!=='object')return null;
+  var o={};['A','R','T'].forEach(function(k){o[k]=(m[k]||[]).map(nqLineObj);});return o;
+}
+function nqSaveMyArt(fid,a){var u=nqClone(hoUserObj().nqArt||{});u[fid]=a;hoUserPatch({nqArt:u});}
 function nqResetMyArt(fid){var u=nqClone(hoUserObj().nqArt||{});delete u[fid];hoUserPatch({nqArt:u});}
+// 這個焦點目前要用的四個段落（A／R／T 若使用者有自己的版本就用他的）
+function nqSecs(F){
+  var mine=nqMyArt(F.id);
+  return {D:(F.D&&F.D.length?F.D:nqClone(NQ_DEFAULT_D)).map(nqLineObj),A:(mine?mine.A:(F.A||[]).map(nqLineObj)),R:(mine?mine.R:(F.R||[]).map(nqLineObj)),T:(mine?mine.T:(F.T||[]).map(nqLineObj))};
+}
 
-/* ───────── 產生文字 ───────── */
-function nqComps(fid){
-  var f=nqFocus(fid),o=[{c:'gcs',n:'GCS'},{c:'o2',n:'氧氣'}];
-  if(f)f.q.forEach(function(q){o.push({c:'q:'+q.id,n:q.label.replace(/（.*?）/g,'')});});
-  return o;
+/* ───────── 規則引擎 ───────── */
+function nqQ(F,id){return (F.qs||[]).filter(function(q){return q.id===id;})[0]||null;}
+function nqIsHoliday(){var g=new Date().getDay();return g===0||g===6;}
+function nqYnDef(q){return q.def==='holiday'?(nqIsHoliday()?'是':'否'):'否';}
+function nqOptT(o){return typeof o==='string'?o:o.t;}
+// 回答的「標準值」：是非題 → 是／否（沒回答＝預設，一般是「否」）；複選 → 陣列；其他 → 字串
+function nqCanon(F,id,ans){
+  var q=nqQ(F,id);if(!q)return '';var a=ans[id];
+  if(q.type==='yn')return a==='是'?'是':(a==='否'?'否':nqYnDef(q));
+  if(q.type==='multi')return Array.isArray(a)?a:[];
+  return a==null?'':String(a).trim();
 }
-function nqCompName(fid,c){var r=nqComps(fid).filter(function(x){return x.c===c;})[0];return r?r.n:c;}
-// 把積木依排列組成一段 D：沒資料的積木整塊略過；結尾的逗號改成句號
-function nqBuildD(parts,vals){
-  var out='';
-  parts.forEach(function(p){var v=vals[p.c];if(!v)return;out+=(p.pre||'')+v+(p.post||'');});
-  return out.replace(/[，、；,;\s]+$/,'。');
+function nqCond(F,c,ans){
+  if(!c)return true;
+  if(c.all)return c.all.every(function(x){return nqCond(F,x,ans);});
+  if(c.any)return c.any.some(function(x){return nqCond(F,x,ans);});
+  var a=nqCanon(F,c.q,ans);
+  if(Array.isArray(a)){
+    if(c.is!==undefined)return a.indexOf(c.is)>=0;
+    if(c.not!==undefined)return a.indexOf(c.not)<0;
+    return a.length>0;
+  }
+  if(c.is!==undefined)return a===c.is;
+  if(c.not!==undefined)return a!==c.not;
+  return a!=='';
 }
-function nqNumber(lines){return lines.map(function(t){return String(t).trim();}).filter(Boolean).map(function(t,i){return i===0?t:(i+1)+'.'+t;}).join('\n');}
-function nqAnsText(q,v){
-  if(Array.isArray(v))v=v.join('、');
-  v=String(v==null?'':v).trim();if(!v)return '';
-  if(q.type==='num'&&q.unit)v+=q.unit;
-  return (q.phrase||'{v}').replace('{v}',v);
+// 依目前的回答，哪些題目要問（有 show 條件的題目，條件不成立就不問；不問的題目，答案也不算）
+function nqVisible(F,ans){
+  var list=[],a2={};
+  (F.qs||[]).forEach(function(q){
+    if(nqCond(F,q.show,a2)){list.push(q);if(ans[q.id]!==undefined)a2[q.id]=ans[q.id];}
+  });
+  return {list:list,ans:a2};
 }
-function nqSampleVals(fid){
-  var f=nqFocus(fid),v={gcs:'E4V5M6',o2:'N/C 3L/min'};
-  if(f)f.q.forEach(function(q){v['q:'+q.id]=q.sample||q.label;});
-  return v;
+function nqFmtDate(v){var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(v);return m?m[2]+'/'+m[3]:v;}
+function nqVar(F,name,ans,sys){
+  var p=false;if(/\.p$/.test(name)){p=true;name=name.slice(0,-2);}
+  if(name==='gcs')return sys.gcs||'';
+  if(name==='o2')return sys.o2||'';
+  var q=nqQ(F,name);if(!q)return '';
+  var a=ans[name];
+  if(q.type==='yn')return nqCanon(F,name,ans)==='是'?(q.yes||'是'):(q.no||'否');
+  if(q.type==='multi'){
+    if(!Array.isArray(a)||!a.length)return '';
+    var seen={},o=[];
+    (q.opts||[]).forEach(function(op){
+      var t=nqOptT(op);if(a.indexOf(t)<0)return;
+      var s=(p&&typeof op==='object'&&op.p)?op.p:t;
+      if(!seen[s]){seen[s]=1;o.push(s);}
+    });
+    return o.join('、');
+  }
+  a=a==null?'':String(a).trim();if(!a)return '';
+  if(q.type==='num'&&q.unit)a+=q.unit;
+  if(q.type==='date')a=nqFmtDate(a);
+  return a;
 }
-// 病人的交班單資料 → 積木值（交班單沒填的就沒有）
-function nqPatientVals(pid){
+var NQ_UNFILLED=0;
+// 沒回答時顯示的「括號提示」，給新人看要填什麼：例如 (日期)、(完全/中度/輕微)
+function nqHint(q,name){
+  if(q&&q.ph)return q.ph;
+  if(q&&q.hint)return '('+q.hint+')';
+  if(q&&(q.type==='choice'||q.type==='multi')&&(q.opts||[]).length)return '('+q.opts.map(nqOptT).join('/')+')';
+  return '('+((q&&q.hint)||name)+')';
+}
+// 範本 → 文字：①<if 代號=值>…</if> ②[[…]]（有空答案整段不出現）③{代號}（沒答案顯示「＿＿」）
+function nqTpl(F,t,ans,sys){
+  t=String(t||'');
+  t=t.replace(/<if\s+([^>]+?)>([\s\S]*?)<\/if>/g,function(_,c,inner){
+    var m=/^(.+?)(!=|=)(.*)$/.exec(c.trim());if(!m)return '';
+    var cond=m[2]==='='?{q:m[1].trim(),is:m[3].trim()}:{q:m[1].trim(),not:m[3].trim()};
+    return nqCond(F,cond,ans)?inner:'';
+  });
+  t=t.replace(/\[\[([\s\S]*?)\]\]/g,function(_,inner){
+    var ok=true;inner.replace(/\{([^{}]+)\}/g,function(__,n){if(!nqVar(F,n.trim(),ans,sys))ok=false;return '';});
+    return ok?inner:'';
+  });
+  t=t.replace(/\{([^{}]+)\}/g,function(_,n){
+    n=n.trim();var v=nqVar(F,n,ans,sys);if(v)return v;
+    var q=nqQ(F,n.replace(/\.p$/,''));NQ_UNFILLED++;return nqHint(q,n);
+  });
+  return t;
+}
+function nqBuildLines(F,lines,ans,sys){
+  var out=[];
+  (lines||[]).forEach(function(l){
+    l=nqLineObj(l);if(!nqCond(F,l['if'],ans))return;
+    var s=nqTpl(F,l.t,ans,sys).trim().replace(/[，、；]+$/,'。');
+    if(s)out.push(s);
+  });
+  return out;
+}
+function nqNumber(arr){return arr.map(function(t,i){return i===0?t:(i+1)+'.'+t;}).join('\n');}
+function nqPatientSys(pid){
   var d=hoD(pid),v={},g=d.gcs;
   if(g&&(g.e||g.v||g.m))v.gcs=hoGcsSum(g);
   if(d.o2&&d.o2.mode)v.o2=hoO2Sum(d.o2);
   return v;
 }
+function nqUses(F,secs,name){return JSON.stringify(secs.D||[]).indexOf('{'+name+'}')>=0;}
 
 /* ───────── 畫面 ───────── */
-var NQ={root:null,step:'pt',pid:null,fid:null,qi:0,ans:{},txt:null,toastTimer:null};
+var NQ={root:null,step:'pt',pid:null,fid:null,qid:null,ans:{},txt:null,toastTimer:null};
 function nqEsc(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
 
-CLINICAL_VIEWS.notes=function(box){
-  box.innerHTML='';
-  nqOpen();
-};
+CLINICAL_VIEWS.notes=function(box){box.innerHTML='';nqOpen();};
 function nqOpen(){
   var old=document.getElementById('nqRoot');if(old)old.remove();
   var r=document.createElement('div');r.id='nqRoot';r.className='nq-root';
@@ -98,7 +145,7 @@ function nqOpen(){
   r.addEventListener('click',nqOnClick);
   r.addEventListener('input',nqOnInput);
   r.addEventListener('keydown',function(e){if(e.key==='Enter'&&e.target.id==='nqIn'){e.preventDefault();nqNext();}});
-  NQ.step=hoUserName()?'pt':'user';NQ.pid=null;NQ.fid=null;NQ.qi=0;NQ.ans={};NQ.txt=null;
+  NQ.step=hoUserName()?'pt':'user';NQ.pid=null;NQ.fid=null;NQ.qid=null;NQ.ans={};NQ.txt=null;
   nqRender();
 }
 function nqClose(){
@@ -126,27 +173,27 @@ function nqRender(){
   else if(NQ.step==='art')nqRArt();
 }
 function nqBody(h){var b=document.getElementById('nqBody');b.innerHTML=h;b.scrollTop=0;return b;}
+function nqVisList(){var F=nqFocus(NQ.fid);return F?nqVisible(F,NQ.ans).list:[];}
 function nqBack(){
-  var f=nqFocus(NQ.fid);
+  var vis=nqVisList();
   if(NQ.step==='focus')NQ.step='pt';
-  else if(NQ.step==='q'){nqSaveInput();if(NQ.qi>0)NQ.qi--;else NQ.step='focus';}
-  else if(NQ.step==='out'){if(f&&f.q.length){NQ.step='q';NQ.qi=f.q.length-1;}else NQ.step='focus';}
-  else if(NQ.step==='art'){
-    var art=nqGetArt(NQ.fid);NQ.txt.A=nqNumber(art.A);NQ.txt.R=nqNumber(art.R);NQ.txt.T=nqNumber(art.T);
-    NQ.step='out';
+  else if(NQ.step==='q'){
+    nqSaveInput();vis=nqVisList();
+    var i=vis.map(function(q){return q.id;}).indexOf(NQ.qid);
+    if(i>0)NQ.qid=vis[i-1].id;else NQ.step='focus';
   }
+  else if(NQ.step==='out'){if(vis.length){NQ.qid=vis[vis.length-1].id;NQ.step='q';}else NQ.step='focus';}
+  else if(NQ.step==='art'){nqRebuildArt();NQ.step='out';}
   nqRender();
 }
 
-// 1a. 還沒選使用者
 function nqRUser(){
   nqHeader('紀錄快速生成','選擇使用者');
   var us=hoUserList(),h='<div class="nq-hint">紀錄要用你的交班單負責名單，請先選擇使用者。</div>';
-  if(!us.length)h+='<div class="nq-empty">還沒有使用者。請先到「交班單」或「系統管理 → 交班單使用者」新增。</div>';
+  if(!us.length)h+='<div class="nq-empty">還沒有使用者。請先到「交班單」或「系統管理 → 交班單設定」新增。</div>';
   else h+='<div class="nq-ugrid">'+us.map(function(n){return '<button class="nq-u" data-act="user" data-n="'+nqEsc(n)+'">'+nqEsc(n)+'</button>';}).join('')+'</div>';
   nqBody(h);
 }
-// 1. 選病人
 function nqRPatients(){
   nqHeader('紀錄快速生成','選擇病人　使用者：'+hoUserName());
   var ro=hoSortedRoster(),h='';
@@ -154,79 +201,93 @@ function nqRPatients(){
   else{
     h='<div class="nq-hint">來自你的交班單負責名單，點選要寫紀錄的病人。</div><div class="nq-list">';
     ro.forEach(function(e){
-      var v=nqPatientVals(e.pid);
+      var v=nqPatientSys(e.pid);
       h+='<button class="nq-card" data-act="pt" data-pid="'+nqEsc(e.pid)+'"><b>'+nqEsc(hoLabelOf(e))+'</b><span>GCS '+nqEsc(v.gcs||'—')+'　氧氣 '+nqEsc(v.o2||'—')+'</span><i>›</i></button>';
     });
     h+='</div>';
   }
-  h+='<button class="nq-link" data-act="switch-user">換使用者</button>';
-  nqBody(h);
+  nqBody(h+'<button class="nq-link" data-act="switch-user">換使用者</button>');
 }
-// 2. 選焦點
 function nqRFocus(){
   nqHeader(nqPtLabel(),'選擇焦點',true);
   var h='<div class="nq-hint">選擇這次要針對哪一項做紀錄。</div><div class="nq-fgrid">';
-  NQ_FOCI.forEach(function(f){h+='<button class="nq-f" data-act="focus" data-fid="'+f.id+'">'+nqEsc(f.name)+'</button>';});
+  nqFoci().forEach(function(f){h+='<button class="nq-f" data-act="focus" data-fid="'+nqEsc(f.id)+'">'+nqEsc(f.name)+'</button>';});
   nqBody(h+'</div>');
 }
-// 3. 回答問題（一次一題）
+// 回答問題（一次一題；依前面的回答決定後面問不問）
 function nqRQ(){
-  var f=nqFocus(NQ.fid),q=f.q[NQ.qi],n=f.q.length,cur=NQ.ans[q.id];
-  nqHeader(nqPtLabel()+'　'+f.name.replace(/（範例）/,''),'第 '+(NQ.qi+1)+' 題 ／ 共 '+n+' 題',true);
+  var F=nqFocus(NQ.fid),vis=nqVisList(),ids=vis.map(function(q){return q.id;}),i=ids.indexOf(NQ.qid);
+  if(i<0){i=0;NQ.qid=ids[0];}
+  var q=vis[i],cur=NQ.ans[q.id];
+  nqHeader(nqPtLabel()+'　'+F.name,'第 '+(i+1)+' 題'+(i===vis.length-1?'（最後一題）':''),true);
   var h='<div class="nq-q"><div class="nq-ql">'+nqEsc(q.label)+'</div>';
-  if(q.type==='num'||q.type==='text'){
-    h+='<div class="nq-inwrap"><input id="nqIn" class="nq-in" '+(q.type==='num'?'inputmode="decimal"':'')+' autocomplete="off" value="'+nqEsc(cur||'')+'" placeholder="'+(q.type==='num'?'輸入數字':'輸入文字')+'">'+(q.unit?'<span class="nq-unit">'+nqEsc(q.unit)+'</span>':'')+'</div>';
-  } else {
-    var sel=Array.isArray(cur)?cur:(cur?[cur]:[]);
-    h+='<div class="nq-opts">'+q.opts.map(function(o){return '<button class="nq-opt'+(sel.indexOf(o)>=0?' on':'')+'" data-act="opt" data-v="'+nqEsc(o)+'">'+nqEsc(o)+'</button>';}).join('')+'</div>';
+  if(q.type==='yn'){
+    var sel=(cur==='是'||cur==='否')?cur:'',df=nqYnDef(q);
+    h+='<div class="nq-opts">'
+      +'<button class="nq-opt'+(sel==='是'?' on':'')+((!sel&&q.def&&df==='是')?' def':'')+'" data-act="opt" data-v="是">'+nqEsc(q.yes||'是')+'</button>'
+      +'<button class="nq-opt'+(sel==='否'?' on':'')+((!sel&&q.def&&df==='否')?' def':'')+'" data-act="opt" data-v="否">'+nqEsc(q.no||'否')+'</button></div>';
+    if(q.def)h+='<div class="nq-hint" style="margin-top:10px">虛線框是系統依今天日期預設的答案。</div>';
+  } else if(q.type==='choice'||q.type==='multi'){
+    var s2=Array.isArray(cur)?cur:(cur?[cur]:[]);
+    h+='<div class="nq-opts">'+(q.opts||[]).map(function(o){var t=nqOptT(o);return '<button class="nq-opt'+(s2.indexOf(t)>=0?' on':'')+'" data-act="opt" data-v="'+nqEsc(t)+'">'+nqEsc(t)+'</button>';}).join('')+'</div>';
     if(q.type==='multi')h+='<div class="nq-hint" style="margin-top:10px">可以複選，選好按「下一題」。</div>';
+  } else if(q.type==='longtext'){
+    h+='<textarea id="nqIn" class="nq-ta nq-big" rows="6" placeholder="貼上或輸入">'+nqEsc(cur||'')+'</textarea>';
+  } else if(q.type==='date'){
+    var today=new Date(),z=function(n){return (n<10?'0':'')+n;};
+    h+='<div class="nq-inwrap"><input id="nqIn" class="nq-in" type="date" value="'+nqEsc(cur||(today.getFullYear()+'-'+z(today.getMonth()+1)+'-'+z(today.getDate())))+'"></div>';
+  } else {
+    h+='<div class="nq-inwrap"><input id="nqIn" class="nq-in" '+(q.type==='num'?'inputmode="decimal"':'')+' autocomplete="off" value="'+nqEsc(cur||'')+'" placeholder="'+(q.type==='num'?'輸入數字':'輸入文字')+'">'+(q.unit?'<span class="nq-unit">'+nqEsc(q.unit)+'</span>':'')+'</div>';
   }
   nqBody(h+'</div>');
   var foot=document.getElementById('nqFoot');foot.style.display='flex';
-  foot.innerHTML='<button class="nq-btn" data-act="skip">略過</button><button class="nq-btn nq-btn-p" data-act="next">'+(NQ.qi===n-1?'完成，產生紀錄':'下一題 ›')+'</button>';
-  var inp=document.getElementById('nqIn');if(inp)inp.focus();
+  foot.innerHTML='<button class="nq-btn" data-act="skip">略過</button><button class="nq-btn nq-btn-p" data-act="next">'+(i===vis.length-1?'完成，產生紀錄':'下一題 ›')+'</button>';
+  var inp=document.getElementById('nqIn');if(inp&&q.type!=='date'&&q.type!=='longtext')inp.focus();
 }
 function nqSaveInput(){
-  var f=nqFocus(NQ.fid),q=f&&f.q[NQ.qi],inp=document.getElementById('nqIn');
+  var q=nqQ(nqFocus(NQ.fid)||{},NQ.qid),inp=document.getElementById('nqIn');
   if(q&&inp)NQ.ans[q.id]=inp.value.trim();
 }
 function nqNext(){
   nqSaveInput();
-  var f=nqFocus(NQ.fid);
-  if(NQ.qi<f.q.length-1){NQ.qi++;nqRender();}
-  else nqMakeOut();
+  var vis=nqVisList(),ids=vis.map(function(q){return q.id;}),i=ids.indexOf(NQ.qid);
+  if(i<vis.length-1){NQ.qid=vis[i+1].id;nqRender();}else nqMakeOut();
 }
-// 4. 產生
 function nqMakeOut(){
-  var f=nqFocus(NQ.fid),vals=nqPatientVals(NQ.pid);
-  f.q.forEach(function(q){var t=nqAnsText(q,NQ.ans[q.id]);if(t)vals['q:'+q.id]=t;});
-  var art=nqGetArt(NQ.fid);
-  NQ.txt={D:nqBuildD(nqGetD(NQ.fid),vals),A:nqNumber(art.A),R:nqNumber(art.R),T:nqNumber(art.T)};
+  NQ_UNFILLED=0;
+  var F=nqFocus(NQ.fid),v=nqVisible(F,NQ.ans),sys=nqPatientSys(NQ.pid),S=nqSecs(F);
+  NQ.txt={};['D','A','R','T'].forEach(function(k){NQ.txt[k]=nqNumber(nqBuildLines(F,S[k],v.ans,sys));});
   NQ.step='out';nqRender();
 }
+function nqRebuildArt(){   // 從「我的 A／R／T」回來：只重組 A／R／T，D 和手動改過的 D 保留
+  var F=nqFocus(NQ.fid),v=nqVisible(F,NQ.ans),sys=nqPatientSys(NQ.pid),S=nqSecs(F);
+  ['A','R','T'].forEach(function(k){NQ.txt[k]=nqNumber(nqBuildLines(F,S[k],v.ans,sys));});
+}
 function nqROut(){
-  var f=nqFocus(NQ.fid),v=nqPatientVals(NQ.pid);
-  nqHeader(nqPtLabel()+'　'+f.name.replace(/（範例）/,''),'產生結果，可以直接修改',true);
+  var F=nqFocus(NQ.fid),sys=nqPatientSys(NQ.pid),S=nqSecs(F);
+  nqHeader(nqPtLabel()+'　'+F.name,'產生結果，可以直接修改',true);
   var T={D:'D　Data（資料）',A:'A　Action（措施）',R:'R　Response（反應）',T:'T　Teaching（衛教）'},h='';
   ['D','A','R','T'].forEach(function(k){
     h+='<section class="nq-out"><div class="nq-oh"><b>'+T[k]+'</b><button class="nq-copy" data-act="copy" data-k="'+k+'">複製</button></div>'
-      +'<textarea class="nq-ta" data-k="'+k+'" rows="'+Math.max(3,Math.min(9,(NQ.txt[k]||'').split('\n').length+1))+'" spellcheck="false">'+nqEsc(NQ.txt[k])+'</textarea></section>';
+      +'<textarea class="nq-ta" data-k="'+k+'" rows="'+Math.max(3,Math.min(10,(NQ.txt[k]||'').split('\n').length+1))+'" spellcheck="false" placeholder="'+(k==='R'?'（這個焦點沒有 R 預設句，可以自己輸入）':'')+'">'+nqEsc(NQ.txt[k])+'</textarea></section>';
   });
-  if(!v.gcs)h+='<div class="nq-warn">交班單這位病人還沒填 GCS，D 裡已略過。</div>';
-  if(!v.o2)h+='<div class="nq-warn">交班單這位病人還沒填氧氣，D 裡已略過。</div>';
-  h+='<button class="nq-link" data-act="art-edit">⚙ 調整「我的 A／R／T 預設句」</button>';
+  if(nqUses(F,S,'gcs')&&!sys.gcs)h+='<div class="nq-warn">交班單這位病人還沒填 GCS，D 裡已略過。</div>';
+  if(nqUses(F,S,'o2')&&!sys.o2)h+='<div class="nq-warn">交班單這位病人還沒填氧氣，D 裡已略過。</div>';
+  if(NQ_UNFILLED>0||/＿＿/.test(NQ.txt.D+NQ.txt.A+NQ.txt.R+NQ.txt.T))h+='<div class="nq-warn">文字裡 ( ) 括號的是「提示」，代表這裡還沒填，複製後請自己把括號換成實際內容。</div>';
+  h+='<button class="nq-link" data-act="art-edit">⚙ 調整「我的 A／R／T 句子」</button>';
   nqBody(h);
   var foot=document.getElementById('nqFoot');foot.style.display='flex';
   foot.innerHTML='<button class="nq-btn" data-act="pt-again">換病人</button><button class="nq-btn" data-act="focus-again">換焦點</button><button class="nq-btn nq-btn-p" data-act="copy" data-k="ALL">全部複製</button>';
 }
-// 我的 A／R／T（個人）
 function nqRArt(){
-  var f=nqFocus(NQ.fid);
-  nqHeader('我的 A／R／T',f.name.replace(/（範例）/,'')+'　只影響你自己',true);
+  var F=nqFocus(NQ.fid);
+  nqHeader('我的 A／R／T',F.name+'　只影響你自己',true);
   nqBody('<div id="nqArtBox"></div>');
-  nqArtEditor(document.getElementById('nqArtBox'),{
-    get:function(){return nqGetArt(NQ.fid);},
-    set:function(a){nqSaveMyArt(NQ.fid,a);},
+  nqSecEditor(document.getElementById('nqArtBox'),{
+    secs:['A','R','T'],
+    qs:function(){return (nqFocus(NQ.fid)||{}).qs||[];},
+    get:function(){var m=nqMyArt(NQ.fid),F2=nqFocus(NQ.fid);return m||{A:(F2.A||[]).map(nqLineObj),R:(F2.R||[]).map(nqLineObj),T:(F2.T||[]).map(nqLineObj)};},
+    set:function(o){nqSaveMyArt(NQ.fid,o);},
     reset:function(){nqResetMyArt(NQ.fid);},
     resetText:'還原成公版',
     note:nqMyArt(NQ.fid)?'你目前使用自己調整過的版本。':'目前使用公版；你一改就會另存成你自己的版本。'
@@ -246,7 +307,7 @@ function nqCopyText(text,label){
 }
 function nqOnInput(e){
   var t=e.target;
-  if(t.classList&&t.classList.contains('nq-ta')&&NQ.txt)NQ.txt[t.dataset.k]=t.value;
+  if(t.classList&&t.classList.contains('nq-ta')&&t.dataset.k&&NQ.txt)NQ.txt[t.dataset.k]=t.value;
 }
 function nqOnClick(e){
   var a=e.target.closest('[data-act]');if(!a||!NQ.root||!NQ.root.contains(a))return;
@@ -260,12 +321,12 @@ function nqOnClick(e){
     case 'pt-again':NQ.step='pt';nqRender();break;
     case 'focus-again':NQ.step='focus';nqRender();break;
     case 'focus':{
-      NQ.fid=ds.fid;NQ.qi=0;NQ.ans={};
-      var f=nqFocus(NQ.fid);
-      if(f.q.length){NQ.step='q';nqRender();}else nqMakeOut();
+      NQ.fid=ds.fid;NQ.ans={};
+      var vis=nqVisList();
+      if(vis.length){NQ.qid=vis[0].id;NQ.step='q';nqRender();}else nqMakeOut();
       break;}
     case 'opt':{
-      var q=nqFocus(NQ.fid).q[NQ.qi];
+      var q=nqQ(nqFocus(NQ.fid),NQ.qid);
       if(q.type==='multi'){
         var arr=Array.isArray(NQ.ans[q.id])?NQ.ans[q.id]:[],i=arr.indexOf(ds.v);
         if(i>=0)arr.splice(i,1);else arr.push(ds.v);
@@ -274,160 +335,15 @@ function nqOnClick(e){
       break;}
     case 'next':nqNext();break;
     case 'skip':{
-      var f3=nqFocus(NQ.fid),q3=f3.q[NQ.qi];
+      var q3=nqQ(nqFocus(NQ.fid),NQ.qid);
       NQ.ans[q3.id]=(q3.type==='multi')?[]:'';
-      if(NQ.qi<f3.q.length-1){NQ.qi++;nqRender();}else nqMakeOut();
+      var vis3=nqVisList(),ids=vis3.map(function(x){return x.id;}),k=ids.indexOf(NQ.qid);
+      if(k<vis3.length-1){NQ.qid=vis3[k+1].id;nqRender();}else nqMakeOut();
       break;}
     case 'copy':{
-      if(ds.k==='ALL')nqCopyText(['D','A','R','T'].map(function(k){return k+'：'+(NQ.txt[k]||'');}).join('\n'),'D／A／R／T');
+      if(ds.k==='ALL')nqCopyText(['D','A','R','T'].map(function(k2){return k2+'：'+(NQ.txt[k2]||'');}).join('\n'),'D／A／R／T');
       else nqCopyText(NQ.txt[ds.k]||'',ds.k);
       break;}
     case 'art-edit':NQ.step='art';nqRender();break;
   }
-}
-
-/* ───────── 拖曳排序（共用於 D 積木與 ART 條列） ─────────
-   按住 .nq-dh 上下拖，放開後呼叫 done(清單元素, 原位置, 新位置)；只能在同一個清單內移動 */
-function nqDrag(box,done){
-  box.onpointerdown=function(e){
-    var hd=e.target.closest&&e.target.closest('.nq-dh');if(!hd||!box.contains(hd))return;
-    e.preventDefault();
-    var row=hd.closest('.nq-sr'),list=row.parentNode;
-    var rows=[].slice.call(list.children).filter(function(c){return c.classList.contains('nq-sr');});
-    var from=rows.indexOf(row),others=rows.filter(function(r){return r!==row;});
-    var startY=e.clientY,lastY=startY,scrolled=0,pos=from,timer=null;
-    var sp=null;
-    for(var n=list.parentNode;n&&n!==document.body;n=n.parentNode){var o=getComputedStyle(n).overflowY;if((o==='auto'||o==='scroll')&&n.scrollHeight>n.clientHeight){sp=n;break;}}
-    row.classList.add('nq-dragging');
-    try{hd.setPointerCapture(e.pointerId);}catch(_){}
-    function mark(){
-      others.forEach(function(r){r.classList.remove('nq-drop','nq-drop-end');});
-      var c=0;others.forEach(function(r){var b=r.getBoundingClientRect();if(lastY>b.top+b.height/2)c++;});
-      pos=c;
-      if(c<others.length)others[c].classList.add('nq-drop');else if(others.length)others[others.length-1].classList.add('nq-drop-end');
-    }
-    function upd(){row.style.transform='translateY('+(lastY-startY+scrolled)+'px)';mark();}
-    timer=setInterval(function(){
-      var top=sp?sp.getBoundingClientRect().top:0,bot=sp?sp.getBoundingClientRect().bottom:window.innerHeight,dy=0;
-      if(lastY<top+70)dy=-12;else if(lastY>bot-70)dy=12;
-      if(!dy)return;
-      var b0=sp?sp.scrollTop:window.pageYOffset;
-      if(sp)sp.scrollTop+=dy;else window.scrollBy(0,dy);
-      scrolled+=(sp?sp.scrollTop:window.pageYOffset)-b0;upd();
-    },30);
-    function mv(ev){lastY=ev.clientY;upd();}
-    function end(ev){
-      clearInterval(timer);
-      hd.removeEventListener('pointermove',mv);hd.removeEventListener('pointerup',end);hd.removeEventListener('pointercancel',end);
-      row.classList.remove('nq-dragging');row.style.transform='';
-      others.forEach(function(r){r.classList.remove('nq-drop','nq-drop-end');});
-      if(ev.type!=='pointercancel'&&pos!==from)done(list,from,pos);
-    }
-    hd.addEventListener('pointermove',mv);hd.addEventListener('pointerup',end);hd.addEventListener('pointercancel',end);
-    upd();
-  };
-}
-
-/* ───────── 編輯器：D 積木排列 ───────── */
-// cfg: {get():parts, set(parts), reset?()}
-function nqDEditor(box,fid,cfg){
-  function prev(){
-    var el=box.querySelector('.nq-prev');
-    if(el)el.textContent=nqBuildD(cfg.get(),nqSampleVals(fid))||'（空）';
-  }
-  function render(){
-    var parts=cfg.get(),used={};parts.forEach(function(p){used[p.c]=1;});
-    var h='<div class="nq-hint">D 由「積木」依順序串起來：每塊有「前文字」「後文字」，沒資料的積木會整塊略過。按住 ⋮⋮ 上下拖曳調整順序。</div>'
-      +'<div class="nq-prevbox"><small>預覽（用範例資料）</small><div class="nq-prev"></div></div>'
-      +'<div class="nq-dlist" data-list="d">';
-    parts.forEach(function(p,i){
-      h+='<div class="nq-sr nq-drow"><span class="nq-dh" aria-label="拖曳排序">⋮⋮</span>'
-        +'<input class="nq-pi" data-f="pre" data-i="'+i+'" value="'+nqEsc(p.pre||'')+'" placeholder="前文字">'
-        +'<b class="nq-chip">'+nqEsc(nqCompName(fid,p.c))+'</b>'
-        +'<input class="nq-pi" data-f="post" data-i="'+i+'" value="'+nqEsc(p.post||'')+'" placeholder="後文字">'
-        +'<button type="button" class="nq-x" data-d="del" data-i="'+i+'" aria-label="移除">✕</button></div>';
-    });
-    h+='</div><div class="nq-addrow">';
-    var left=nqComps(fid).filter(function(c){return !used[c.c];});
-    left.forEach(function(c){h+='<button type="button" class="nq-add" data-d="add" data-c="'+nqEsc(c.c)+'">＋'+nqEsc(c.n)+'</button>';});
-    if(!left.length)h+='<small style="color:#94a3b8">所有積木都已加入</small>';
-    h+='</div>'+(cfg.reset?'<button type="button" class="nq-link" data-d="reset">還原成程式預設排列</button>':'');
-    box.innerHTML=h;prev();
-  }
-  box.onclick=function(e){
-    var a=e.target.closest('[data-d]');if(!a||!box.contains(a))return;
-    var parts=cfg.get(),d=a.dataset.d;
-    if(d==='del')parts.splice(+a.dataset.i,1);
-    else if(d==='add')parts.push({c:a.dataset.c,pre:'',post:'，'});
-    else if(d==='reset'){if(!confirm('把這個焦點的 D 排列還原成程式預設？'))return;cfg.reset();render();return;}
-    cfg.set(parts);render();
-  };
-  box.oninput=function(e){
-    var t=e.target;if(!t.dataset||!t.dataset.f)return;
-    var parts=cfg.get();if(!parts[+t.dataset.i])return;
-    parts[+t.dataset.i][t.dataset.f]=t.value;cfg.set(parts);prev();
-  };
-  nqDrag(box,function(list,from,pos){
-    var parts=cfg.get(),m=parts.splice(from,1)[0];parts.splice(pos,0,m);cfg.set(parts);render();
-  });
-  render();
-}
-
-/* ───────── 編輯器：A／R／T 預設句 ───────── */
-// cfg: {get():{A,R,T}, set(obj), reset?(), resetText?, note?}
-function nqArtEditor(box,cfg){
-  var TITLE={A:'A　Action（措施）',R:'R　Response（反應）',T:'T　Teaching（衛教）'};
-  function render(){
-    var a=cfg.get(),h='<div class="nq-hint">'+(cfg.note?nqEsc(cfg.note)+'<br>':'')+'每一條就是一句；第一條不用編號，產生紀錄時系統會自動在第二條起加上「2.」「3.」。按住 ⋮⋮ 上下拖曳調整順序。</div>';
-    ['A','R','T'].forEach(function(k){
-      h+='<div class="nq-asec"><div class="nq-ash">'+TITLE[k]+'</div><div class="nq-alist" data-list="'+k+'">';
-      a[k].forEach(function(t,i){
-        h+='<div class="nq-sr nq-arow"><span class="nq-dh" aria-label="拖曳排序">⋮⋮</span><textarea class="nq-at" rows="2" data-k="'+k+'" data-i="'+i+'" spellcheck="false">'+nqEsc(t)+'</textarea>'
-          +'<button type="button" class="nq-x" data-a="del" data-k="'+k+'" data-i="'+i+'" aria-label="刪除">✕</button></div>';
-      });
-      h+='</div><button type="button" class="nq-add" data-a="add" data-k="'+k+'">＋新增一條</button></div>';
-    });
-    if(cfg.reset)h+='<button type="button" class="nq-link" data-a="reset">'+nqEsc(cfg.resetText||'還原')+'</button>';
-    box.innerHTML=h;
-  }
-  box.onclick=function(e){
-    var b=e.target.closest('[data-a]');if(!b||!box.contains(b))return;
-    var a=cfg.get(),d=b.dataset.a,k=b.dataset.k;
-    if(d==='add')a[k].push('');
-    else if(d==='del')a[k].splice(+b.dataset.i,1);
-    else if(d==='reset'){if(!confirm('這個焦點的 A／R／T 還原？你自己的修改會被覆蓋。'))return;cfg.reset();render();return;}
-    cfg.set(a);render();
-  };
-  box.oninput=function(e){
-    var t=e.target;if(!t.classList||!t.classList.contains('nq-at'))return;
-    var a=cfg.get();a[t.dataset.k][+t.dataset.i]=t.value;cfg.set(a);
-  };
-  nqDrag(box,function(list,from,pos){
-    var a=cfg.get(),k=list.dataset.list,m=a[k].splice(from,1)[0];a[k].splice(pos,0,m);cfg.set(a);render();
-  });
-  render();
-}
-
-/* ───────── 系統管理：紀錄快速生成公版 ───────── */
-function toggleNqAdmin(){
-  var b=document.getElementById('nqAdminBody'),ar=document.getElementById('nqAdminArrow');if(!b)return;
-  var open=b.style.display==='none';
-  b.style.display=open?'block':'none';if(ar)ar.textContent=open?'▾':'▸';
-  if(open)nqAdminRender(NQ_FOCI[0]?NQ_FOCI[0].id:null);
-}
-function nqAdminRender(fid){
-  var b=document.getElementById('nqAdminBody');if(!b)return;
-  var h='<div style="font-size:12px;color:#64748b;margin-bottom:10px">這裡是「公版」：D 的積木排列、A／R／T 的預設句。每位使用者另外可以調整自己的 A／R／T（存在自己的雲端資料）。焦點與問題由程式提供。</div>'
-    +'<select id="nqAdminFocus" class="nq-sel">'+NQ_FOCI.map(function(f){return '<option value="'+f.id+'"'+(f.id===fid?' selected':'')+'>'+nqEsc(f.name)+'</option>';}).join('')+'</select>'
-    +'<div class="nq-asec"><div class="nq-ash">D 積木排列與連接詞</div><div id="nqAdminD"></div></div>'
-    +'<div class="nq-asec"><div class="nq-ash">A／R／T 公版預設句</div><div id="nqAdminA"></div></div>';
-  b.innerHTML=h;
-  document.getElementById('nqAdminFocus').onchange=function(){nqAdminRender(this.value);};
-  if(!fid)return;
-  nqDEditor(document.getElementById('nqAdminD'),fid,{
-    get:function(){return nqGetD(fid);},set:function(p){nqSaveD(fid,p);},reset:function(){nqResetD(fid);}
-  });
-  nqArtEditor(document.getElementById('nqAdminA'),{
-    get:function(){return nqPubArt(fid);},set:function(a){nqSavePubArt(fid,a);},reset:function(){nqResetPubArt(fid);},resetText:'還原成程式預設'
-  });
 }
