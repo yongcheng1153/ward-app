@@ -4,10 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>A1病房管理系統</title>
-<link rel="icon" type="image/svg+xml" href="icons/icon.svg?v=10">
-<link rel="alternate icon" href="icons/favicon.ico?v=10">
-<link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png?v=10">
-<link rel="manifest" href="manifest.webmanifest?v=10">
+<link rel="icon" type="image/svg+xml" href="icons/icon.svg?v=11">
+<link rel="alternate icon" href="icons/favicon.ico?v=11">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png?v=11">
+<link rel="manifest" href="manifest.webmanifest?v=11">
 <meta name="theme-color" content="#0e7490">
 <meta name="apple-mobile-web-app-title" content="A1病房">
 <script>
@@ -29,11 +29,11 @@ window.__showLoadFails=function(){
 document.addEventListener('DOMContentLoaded',function(){window.__showLoadFails();});
 </script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-<link rel="stylesheet" href="style.css?v=10" onerror="__loadFail(this.src||this.href)">
-<link rel="stylesheet" href="modules/clinical-handover.css?v=10" onerror="__loadFail(this.src||this.href)">
-<link rel="stylesheet" href="modules/clinical-notes.css?v=10" onerror="__loadFail(this.src||this.href)">
-<link rel="stylesheet" href="modules/clinical-pricing.css?v=10" onerror="__loadFail(this.src||this.href)">
-<script src="vendor/docx.iife.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
+<link rel="stylesheet" href="style.css?v=11" onerror="__loadFail(this.src||this.href)">
+<link rel="stylesheet" href="modules/clinical-handover.css?v=11" onerror="__loadFail(this.src||this.href)">
+<link rel="stylesheet" href="modules/clinical-notes.css?v=11" onerror="__loadFail(this.src||this.href)">
+<link rel="stylesheet" href="modules/clinical-pricing.css?v=11" onerror="__loadFail(this.src||this.href)">
+<script src="vendor/docx.iife.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
 <!-- Firebase SDK (module) -->
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
@@ -446,7 +446,7 @@ authReady.then(()=>pullAll()).then(()=>{
       <!-- 計價單設定 -->
       <div style="border:2px solid #fde68a;border-radius:12px;padding:16px;margin-bottom:14px;background:#fffbeb;">
         <div style="display:flex;align-items:center;justify-content:space-between;cursor:pointer;user-select:none;" onclick="togglePrAdmin()">
-          <div style="font-size:15px;font-weight:700;color:#b45309;">🧾 計價單設定（版面／組合／狀態對照）</div>
+          <div style="font-size:15px;font-weight:700;color:#b45309;">🧾 計價單設定（版面／組合／常用內含）</div>
           <span id="prAdminArrow" style="color:#b45309;font-size:18px;">▸</span>
         </div>
         <div id="prAdminBody" style="display:none;margin-top:14px;"></div>
@@ -863,38 +863,39 @@ authReady.then(()=>pullAll()).then(()=>{
   </div>
 </div>
 
-<script src="modules/nurse-list.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
-<script src="core/storage.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
-<script src="core/login.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/morning.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/home.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
-<script src="core/sync-status.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/admin-ui.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/a-table.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/a-detail.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/a-popup.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/admin.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/backup.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/report-check.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/stat-list.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/b-core.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/b-popups.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/b-stats-transfer.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/b-log.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/audit-report.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/stats-home.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/restraint-report.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/pslot.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/wound-report.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/nodc-report.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/clinical.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/clinical-handover.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/clinical-notes-data.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/clinical-notes.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/clinical-notes-edit.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/clinical-pricing-data.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/clinical-pricing.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
-<script src="modules/clinical-pricing-edit.js?v=10" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/nurse-list.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
+<script src="core/storage.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
+<script src="core/login.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/morning.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/home.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
+<script src="core/sync-status.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/admin-ui.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/a-table.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/a-detail.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/a-popup.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/admin.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/backup.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/report-check.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/stat-list.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/b-core.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/b-popups.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/b-stats-transfer.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/b-log.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/audit-report.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/stats-home.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/restraint-report.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/pslot.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/wound-report.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/nodc-report.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/clinical.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/clinical-handover.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/clinical-notes-data.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/clinical-notes.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/clinical-notes-edit.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/clinical-pricing-data.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/clinical-pricing-print.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/clinical-pricing.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
+<script src="modules/clinical-pricing-edit.js?v=11" onerror="__loadFail(this.src||this.href)"></script>
 
 
 </div><!-- end module-form -->
@@ -958,8 +959,10 @@ authReady.then(()=>pullAll()).then(()=>{
   <!-- ── 臨床區（交班單／紀錄快速生成／計價單）── -->
   <div id="module-clinical" style="display:none;">
     <div id="clinical-home" style="padding:24px 20px;">
-      <div style="font-size:16px;font-weight:700;color:#0e7490;margin-bottom:20px;text-align:center;">🩺 臨床區</div>
-      <div id="clinical-cards" style="display:flex;flex-wrap:wrap;justify-content:center;gap:16px;max-width:900px;margin:0 auto;"></div>
+      <div style="min-height:calc(100vh - 56px - 48px - 40px);min-height:calc(100dvh - 56px - 48px - 40px);display:flex;flex-direction:column;justify-content:center;">
+        <div style="font-size:16px;font-weight:700;color:#0e7490;margin-bottom:20px;text-align:center;">🩺 臨床區</div>
+        <div id="clinical-cards" style="display:flex;flex-wrap:wrap;justify-content:center;gap:16px;max-width:900px;margin:0 auto;"></div>
+      </div>
     </div>
     <div id="clinical-detail" style="display:none;">
       <div style="padding:12px 16px;border-bottom:1px solid var(--border);background:#fff;display:flex;align-items:center;gap:12px;position:sticky;top:56px;z-index:89;">
