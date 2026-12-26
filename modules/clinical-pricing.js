@@ -5,10 +5,10 @@
    ‧ 計價紀錄依日期記：{q 數量, a 已上處置✓, m 應上處置但沒上（請行政補）}。
    ‧ 「我常用」＝連鎖組合（問幾個問題→依規則帶出一整組項目）＋釘選的單項。公版在系統管理維護；個人可以再加自己的。
    ‧ 列印：依紙本版面，每張 2 天（左格第 1 天、右格第 2 天），週一～四 2 張、週五～日 2 張（週日只用左格）。
-   資料：公版 ward_pr_form／ward_pr_combos／ward_pr_stmap（雲端）；個人 ward_pr_u_<名字>＝{pins,combos,pts:{床號:{st,rt}},rec:{日期:{床號:{項目id:{q,a,m}}}}}（雲端）
+   資料：公版 ward_pr_form／ward_pr_combos／ward_pr_common（雲端）；個人 ward_pr_u_<名字>＝{pins,combos,sel,snap,pts:{病人鍵:{rt}},rec:{日期:{病人鍵:{項目id:{q,a,m}}}}}（雲端）。病人鍵＝病歷號（沒有病歷號用 b:床號）
    依賴：clinical.js、clinical-handover.js（使用者、負責名單、氧氣／約束狀態）、clinical-pricing-data.js */
 
-var PR_FORM_KEY='ward_pr_form',PR_COMBO_KEY='ward_pr_combos',PR_STMAP_KEY='ward_pr_stmap',PR_U_PREFIX='ward_pr_u_';
+var PR_FORM_KEY='ward_pr_form',PR_COMBO_KEY='ward_pr_combos',PR_COMMON_KEY='ward_pr_common',PR_U_PREFIX='ward_pr_u_';
 function prClone(x){return JSON.parse(JSON.stringify(x));}
 function prE(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
 
@@ -37,6 +37,7 @@ function prForm(){
 function prBuildIdx(form){
   var items=[],by={},groups=[],pos={};
   form.cols.forEach(function(c,ci){c.groups.forEach(function(g){
+    if(g.blank)return;
     groups.push({g:g,col:ci+1});
     g.items.forEach(function(it){var w={id:it.id,code:it.code,name:it.name,stop:!!it.stop,gname:g.name,gid:g.id,col:ci+1};pos[it.id]=items.length;items.push(w);by[it.id]=w;});
   });});
@@ -57,13 +58,14 @@ function prDefaultCombos(){
 }
 function prDefaultStmap(){var o={};Object.keys(PR_DEFAULT_STMAP).forEach(function(k){o[k]=PR_DEFAULT_STMAP[k].map(prResolve).filter(Boolean);});return o;}
 function prPubCombos(){try{var x=ls(PR_COMBO_KEY);if(x){var a=JSON.parse(x);if(Array.isArray(a))return a;}}catch(e){}return prDefaultCombos();}
-function prStmap(){try{var x=ls(PR_STMAP_KEY);if(x){var o=JSON.parse(x);if(o&&typeof o==='object')return o;}}catch(e){}return prDefaultStmap();}
+function prDefaultCommon(){var sm=prDefaultStmap();return PR_STATUSES.map(function(s,i){return {id:'cm'+(i+1),name:s,items:sm[s]||[]};});}
+function prCommon(){try{var x=ls(PR_COMMON_KEY);if(x){var a=JSON.parse(x);if(Array.isArray(a))return a;}}catch(e){}return prDefaultCommon();}
 
 /* ───────── 使用者資料 ───────── */
 function prUKey(n){return PR_U_PREFIX+encodeURIComponent(n).replace(/\./g,'%2E');}
 function prU(){
   var n=hoUserName(),u=n?(hoGet(prUKey(n),null)||{}):{};
-  u.pins=u.pins||[];u.combos=u.combos||[];u.pts=u.pts||{};u.rec=u.rec||{};return u;
+  u.pins=u.pins||[];u.combos=u.combos||[];u.pts=u.pts||{};u.rec=u.rec||{};u.sel=u.sel||[];u.snap=u.snap||null;return u;
 }
 function prUpd(fn){var n=hoUserName();if(!n)return;var u=prU();fn(u);hoSet(prUKey(n),u);}
 function prPrune(){ // 紀錄只留 120 天
@@ -92,15 +94,6 @@ function prFreqText(r){
   var t=(r.dows&&r.dows.length)?('每週'+r.dows.slice().sort().map(function(d){return PR_DN[d];}).join('、')):(r.every>1?('每 '+r.every+' 天'):'每天');
   if(r.until)t+='，到 '+prMD(r.until);return t;
 }
-// 病人狀態：使用者按過就以按的為準；沒按過，氧氣、約束由交班單推測
-function prStDerived(pid,s){
-  var d=hoD(pid);
-  if(s==='氧氣')return !!(d.o2&&d.o2.mode&&d.o2.mode!=='RA');
-  if(s==='約束'){var r=d.rest;return !!(r&&!r.none&&((r.methods&&r.methods.length)||(r.limbs&&r.limbs.length)||(r.tools&&r.tools.length)));}
-  return false;
-}
-function prStOn(u,pid,s){var st=((u.pts[pid]||{}).st)||{};return st[s]!==undefined?!!st[s]:prStDerived(pid,s);}
-
 /* ───────── 組合引擎（規則積木：問題＋「帶出項目」規則，全是資料） ───────── */
 function prCond(c,a){
   if(!c)return true;
@@ -128,21 +121,60 @@ function prRunCombo(c,a){
   return out;
 }
 
+
+/* ───────── 病人名單（A 組住院中病人）與更新比對 ───────── */
+function prKey(p){var c=String(p.pid||'').trim();return c||('b:'+String(p.bed||'').trim());}
+function prLive(){
+  var arr=[];try{arr=JSON.parse(ls(KEY_PATIENTS)||'[]');}catch(e){}
+  var out=arr.filter(function(p){return p&&!p.discharge;}).map(function(p){return {k:prKey(p),bed:String(p.bed||''),pid:String(p.pid||''),name:String(p.name||''),admit:String(p.admit||'')};});
+  out.sort(function(a,b){return String(a.bed).localeCompare(String(b.bed),undefined,{numeric:true,sensitivity:'base'});});
+  return out;
+}
+function prSig(a){return (a||[]).map(function(x){return x.k+'@'+x.bed+'@'+x.name;}).join('|');}
+function prSnap(){return prU().snap||[];}
+function prSnapOf(k){return prSnap().filter(function(x){return x.k===k;})[0]||null;}
+// 更新名單：以病歷號比對新舊。舊名單的病歷號不在新名單＝已出院，資料刪除；病歷號相同（含換床）資料保留；新的空白。
+function prDiffList(){
+  var live=prLive(),old=prSnap(),lk={},ok={};
+  live.forEach(function(x){lk[x.k]=1;});old.forEach(function(x){ok[x.k]=1;});
+  return {live:live,gone:old.filter(function(x){return !lk[x.k];}),added:live.filter(function(x){return !ok[x.k];}),moved:live.filter(function(x){var o=old.filter(function(y){return y.k===x.k;})[0];return o&&o.bed!==x.bed;})};
+}
+function prApplyList(d){
+  prUpd(function(u){
+    var gk={};d.gone.forEach(function(x){gk[x.k]=1;delete u.pts[x.k];});
+    Object.keys(u.rec).forEach(function(dt){d.gone.forEach(function(x){if(u.rec[dt])delete u.rec[dt][x.k];});if(u.rec[dt]&&!Object.keys(u.rec[dt]).length)delete u.rec[dt];});
+    u.sel=(u.sel||[]).filter(function(k){return !gk[k];});
+    u.snap=d.live;u.snapTs=Date.now();
+  });
+}
+function prUpdateList(silentFirst){
+  var d=prDiffList(),first=!prU().snap;
+  if(first&&silentFirst){prApplyList(d);return;}
+  var msg='';
+  if(d.gone.length)msg+='以下病人已不在住院名單（視為出院），他們的計價資料會刪除：\n'+d.gone.map(function(x){return '　'+x.bed+' '+x.name+'（'+x.pid+'）';}).join('\n')+'\n\n';
+  if(d.added.length)msg+='新增病人（空白）：'+d.added.map(function(x){return x.bed+' '+x.name;}).join('、')+'\n';
+  if(d.moved.length)msg+='換床（資料跟著人走）：'+d.moved.map(function(x){return x.name+'→'+x.bed;}).join('、')+'\n';
+  if(d.gone.length){if(!confirm(msg+'\n確定更新？'))return false;}
+  prApplyList(d);
+  prToast(d.gone.length||d.added.length||d.moved.length?'名單已更新':'名單沒有變動');
+  return true;
+}
+
 /* ───────── 畫面狀態 ───────── */
-var PR={root:null,screen:'pt',pid:null,tab:'bill',date:prToday(),open:{},q:'',act:null,m:null,toastTimer:null,pr:{grp:'',scope:'one'}};
-function $pr(s){return PR.root?PR.root.querySelector(s):null;}
+var PR={root:null,screen:'list',pid:null,date:prToday(),open:{},q:'',act:null,m:null,pop:false,sel:null,toastTimer:null,pr:{grp:'',sel:null}};
 
 CLINICAL_VIEWS.billing=function(box){box.innerHTML='';prOpen();};
 function prOpen(){
   var old=document.getElementById('prRoot');if(old)old.remove();
   var r=document.createElement('div');r.id='prRoot';r.className='pr-root';
-  r.innerHTML='<div id="prHeader" class="pr-header"></div><div id="prBody" class="pr-body"></div><div id="prFoot" class="pr-foot"></div><div id="prModal"></div><div id="prToast" class="pr-toast"></div>';
+  r.innerHTML='<div id="prHeader" class="pr-header"></div><div id="prBody" class="pr-body"></div><div id="prFoot" class="pr-foot"></div><div id="prFab"></div><div id="prPop"></div><div id="prModal"></div><div id="prToast" class="pr-toast"></div>';
   document.body.appendChild(r);PR.root=r;
   r.addEventListener('click',prOnClick);
   r.addEventListener('input',prOnInput);
+  r.addEventListener('compositionend',function(e){if(e.target.id==='prQ'){PR.q=e.target.value;prPopRes();}});
   r.addEventListener('change',prOnChange);
-  PR.screen=hoUserName()?'pt':'user';PR.pid=null;PR.tab='bill';PR.date=prToday();PR.act=null;PR.m=null;PR.q='';
-  if(hoUserName())prPrune();
+  PR.screen=hoUserName()?'list':'user';PR.pid=null;PR.date=prToday();PR.act=null;PR.m=null;PR.pop=false;PR.q='';PR.sel=null;
+  if(hoUserName()){prPrune();if(!prU().snap)prUpdateList(true);}
   prRender();
 }
 function prClose(){
@@ -150,7 +182,7 @@ function prClose(){
   if(typeof backToClinicalHome==='function')backToClinicalHome();
 }
 function prToast(m){var t=document.getElementById('prToast');if(!t)return;t.textContent=m;t.classList.add('show');clearTimeout(PR.toastTimer);PR.toastTimer=setTimeout(function(){t.classList.remove('show');},1700);}
-function prHead(title,sub,back){
+function prHead(title,sub,back,right){
   document.getElementById('prHeader').innerHTML=
     '<button class="pr-ib" data-act="'+(back||'close')+'" aria-label="'+(back?'上一步':'關閉')+'">'+(back?'‹':'✕')+'</button>'
     +'<div class="pr-title"><b>'+prE(title)+'</b>'+(sub?'<small>'+prE(sub)+'</small>':'')+'</div>'
@@ -159,20 +191,20 @@ function prHead(title,sub,back){
 function prBody(h){var b=document.getElementById('prBody');b.innerHTML=h;return b;}
 function prFoot(h){var f=document.getElementById('prFoot');f.innerHTML=h||'';f.style.display=h?'flex':'none';}
 function prRender(){
-  var keep=document.getElementById('prBody');var y=keep?keep.scrollTop:0;
-  prFoot('');
+  var keep=document.getElementById('prBody'),y=keep?keep.scrollTop:0;
+  prFoot('');document.getElementById('prFab').innerHTML='';
   var s=PR.screen;
-  if(s==='user')prRUser();else if(s==='pt')prRPatients();else if(s==='p')prRPatient();
+  if(s==='user')prRUser();else if(s==='list')prRList();else if(s==='mine')prRMine();else if(s==='p')prRPatient();
   else if(s==='combos')prRCombos();else if(s==='print')prRPrintOpt();
-  if(keep&&PR._keepScroll){document.getElementById('prBody').scrollTop=y;PR._keepScroll=false;}
-  prRenderModal();
+  if(PR._keepScroll){document.getElementById('prBody').scrollTop=y;PR._keepScroll=false;}
+  prRenderModal();prPopFull();
 }
 function prKeep(){PR._keepScroll=true;}
 
-/* ───────── 選使用者／病人 ───────── */
+/* ───────── 選使用者 ───────── */
 function prRUser(){
   prHead('計價單','選擇使用者');
-  var us=hoUserList(),h='<div class="pr-hint">計價單用你的交班單負責名單，請先選擇使用者。</div>';
+  var us=hoUserList(),h='<div class="pr-hint">請先選擇使用者（選取的病人、常規都存在你自己的資料裡）。</div>';
   if(!us.length)h+='<div class="pr-empty">還沒有使用者。請先到「交班單」新增。</div>';
   else h+='<div class="pr-ugrid">'+us.map(function(n){return '<button class="pr-u" data-act="user" data-n="'+prE(n)+'">'+prE(n)+'</button>';}).join('')+'</div>';
   prBody(h);
@@ -181,36 +213,143 @@ function prDateBar(){
   return '<div class="pr-datebar"><button class="pr-db" data-act="dprev">‹</button><button class="pr-dt" data-act="dpick">'+prE(prMDW(PR.date))+(PR.date===prToday()?'　今天':'')+'</button><button class="pr-db" data-act="dnext">›</button>'
     +'<input type="date" id="prDateIn" value="'+PR.date+'" style="position:absolute;opacity:0;pointer-events:none;width:1px;height:1px"></div>';
 }
-function prRPatients(){
+
+/* ───────── 1. 住院病人名單（划過去＝選取） ───────── */
+function prTile(x,sel,cls){
+  return '<div class="pr-pt'+(sel?' sel':'')+(cls?' '+cls:'')+'" data-k="'+prE(x.k)+'"><div class="r1">'+prE(x.bed)+'　'+prE(x.pid||'—')+'</div><div class="r2"><b>'+prE(x.name||'—')+'</b><span>'+prE(x.admit||'')+'</span></div></div>';
+}
+function prSelSet(){var m={};(PR.sel||prU().sel||[]).forEach(function(k){m[k]=1;});return m;}
+function prRList(){
   prHead('計價單','使用者：'+hoUserName());
-  var u=prU(),ro=hoSortedRoster(),h=prDateBar();
-  if(!ro.length)h+='<div class="pr-empty">交班單裡還沒有負責的床號。<br>請先到「交班單」選擇床號。</div>';
-  else{
-    h+='<div class="pr-list">';
-    ro.forEach(function(e){
-      var rec=prRecOf(u,e.pid,PR.date),n=Object.keys(rec).length,sc=prSchedList(u,e.pid,PR.date),done=sc.filter(function(r){var x=rec[r.id]||{};return x.a||x.m||x.q>0;}).length;
-      h+='<button class="pr-card" data-act="pt" data-pid="'+prE(e.pid)+'"><b>'+prE(hoLabelOf(e))+'</b><span>已記 '+n+' 項'+(sc.length?'　核對 '+done+'/'+sc.length:'')+'</span><i>›</i></button>';
-    });
-    h+='</div>';
+  if(!PR.sel)PR.sel=prU().sel.slice();
+  var u=prU(),snap=u.snap||[],d=prDiffList(),dirty=prSig(d.live)!==prSig(snap),sm=prSelSet();
+  var h='<div class="pr-updbar"><button class="pr-btn p" data-act="upd" style="height:42px">🔄 更新病人名單</button><span>'+(u.snapTs?'上次更新 '+new Date(u.snapTs).toLocaleString('zh-TW',{hour12:false,month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'')+'</span></div>';
+  if(dirty)h+='<div class="pr-banner">A 組住院名單有異動，請先按「更新病人名單」再選病人。</div>';
+  if(!snap.length)h+='<div class="pr-empty">A 組目前沒有住院中的病人。</div>';
+  else h+='<div class="pr-hint">點一下選取／取消；<b>手指按住再划過去</b>可以一次選很多格（電腦：按住滑鼠拖曳）。選好就自動記住，不用再確認。</div><div class="pr-pgrid" id="prGrid">'+snap.map(function(x){return prTile(x,!!sm[x.k]);}).join('')+'</div>';
+  prBody(h);prListBar();prBindPaint();
+}
+function prListBar(){
+  var n=Object.keys(prSelSet()).length;
+  prFoot('<span style="flex:1;align-self:center;font-weight:800">已選 '+n+' 位</span><button class="pr-btn p" data-act="go-mine"'+(n?'':' disabled style="opacity:.4"')+'>進入計價 ›</button>');
+}
+function prSelSave(){var arr=Object.keys(prSelSet());prUpd(function(u){u.sel=arr;});}
+function prBindPaint(){
+  var grid=document.getElementById('prGrid');if(!grid)return;
+  var scroller=document.getElementById('prBody');
+  var S={timer:null,paint:false,val:false,sx:0,sy:0,startK:null,touch:false,moved:false};
+  function tileAt(x,y){var el=document.elementFromPoint(x,y);return el&&el.closest?el.closest('.pr-pt'):null;}
+  function apply(t){
+    if(!t)return;var k=t.dataset.k,m=prSelSet(),cur=!!m[k];if(cur===S.val)return;
+    if(S.val)m[k]=1;else delete m[k];PR.sel=Object.keys(m);t.classList.toggle('sel',S.val);prListBar();
   }
-  h+='<div class="pr-linkrow"><button class="pr-link" data-act="print">🖨 列印計價單</button><button class="pr-link" data-act="switch-user">換使用者</button></div>';
+  function startPaint(t){S.paint=true;S.val=!prSelSet()[t.dataset.k];apply(t);if(navigator.vibrate)try{navigator.vibrate(12);}catch(_){}}
+  function edgeScroll(y){var r=scroller.getBoundingClientRect();if(y<r.top+60)scroller.scrollTop-=14;else if(y>r.bottom-60)scroller.scrollTop+=14;}
+  grid.addEventListener('touchstart',function(e){
+    var t=e.target.closest('.pr-pt');if(!t)return;var p=e.touches[0];S.touch=true;S.sx=p.clientX;S.sy=p.clientY;S.moved=false;S.paint=false;S.startT=t;
+    clearTimeout(S.timer);S.timer=setTimeout(function(){startPaint(t);},260);
+  },{passive:true});
+  grid.addEventListener('touchmove',function(e){
+    var p=e.touches[0];
+    if(!S.paint){if(Math.hypot(p.clientX-S.sx,p.clientY-S.sy)>10){S.moved=true;clearTimeout(S.timer);}return;}
+    e.preventDefault();apply(tileAt(p.clientX,p.clientY));edgeScroll(p.clientY);
+  },{passive:false});
+  grid.addEventListener('touchend',function(e){
+    clearTimeout(S.timer);
+    if(!S.paint&&!S.moved&&S.startT){S.val=!prSelSet()[S.startT.dataset.k];apply(S.startT);if(e.cancelable)e.preventDefault();}
+    else if(S.paint&&e.cancelable)e.preventDefault();
+    if(S.paint||(!S.moved&&S.startT))prSelSave();
+    S.paint=false;S.startT=null;
+  });
+  grid.addEventListener('touchcancel',function(){clearTimeout(S.timer);S.paint=false;S.startT=null;});
+  grid.addEventListener('mousedown',function(e){
+    if(S.touch&&e.sourceCapabilities&&e.sourceCapabilities.firesTouchEvents)return;
+    var t=e.target.closest('.pr-pt');if(!t||e.button)return;e.preventDefault();startPaint(t);
+    var mv=function(ev){apply(tileAt(ev.clientX,ev.clientY));edgeScroll(ev.clientY);};
+    var up=function(){document.removeEventListener('mousemove',mv);document.removeEventListener('mouseup',up);S.paint=false;prSelSave();};
+    document.addEventListener('mousemove',mv);document.addEventListener('mouseup',up);
+  });
+}
+
+/* ───────── 2. 我的病人（選取的） ───────── */
+function prRMine(){
+  prHead('我的病人',hoUserName(),'back-list');
+  var u=prU(),sm={};u.sel.forEach(function(k){sm[k]=1;});
+  var mine=(u.snap||[]).filter(function(x){return sm[x.k];});
+  var h='';
+  if(!mine.length)h+='<div class="pr-empty">還沒有選取病人。<br>回上一頁，按住划過要處理的病人。</div>';
+  else h+='<div class="pr-hint">點病人進入。</div><div class="pr-pgrid">'+mine.map(function(x){
+    var rt=prRt(u,x.k).length,sc=prSchedList(u,x.k,PR.date),rec=prRecOf(u,x.k,PR.date),done=sc.filter(function(r){var z=rec[r.id]||{};return z.a||z.m||z.q>0;}).length;
+    return '<div class="pr-pt go" data-act="pt" data-k="'+prE(x.k)+'"><div class="r1">'+prE(x.bed)+'　'+prE(x.pid||'—')+'</div><div class="r2"><b>'+prE(x.name||'—')+'</b><span>'+prE(x.admit||'')+'</span></div>'+(sc.length?'<div class="r3'+(done===sc.length?' ok':'')+'">今日核對 '+done+'/'+sc.length+'</div>':'')+'</div>';
+  }).join('')+'</div>';
+  h+='<div class="pr-linkrow"><button class="pr-link" data-act="print">🖨 列印計價單</button></div>';
   prBody(h);
 }
 
-/* ───────── 病人頁 ───────── */
+/* ───────── 3. 病人頁：常用／所有常規／5 天核對，＋ 呼叫計價 ───────── */
 function prRPatient(){
-  var e=hoEntry(PR.pid);if(!e){PR.screen='pt';return prRPatients();}
-  prHead('床 '+hoLabelOf(e),prMDW(PR.date),'back');
-  var u=prU(),n=Object.keys(prRecOf(u,PR.pid,PR.date)).length;
-  var h=prDateBar()+'<div class="pr-tabs"><button data-act="tab" data-t="bill" class="'+(PR.tab==='bill'?'on':'')+'">計價</button><button data-act="tab" data-t="check" class="'+(PR.tab==='check'?'on':'')+'">夜班核對</button><button data-act="tab" data-t="sum" class="'+(PR.tab==='sum'?'on':'')+'">本日清單'+(n?'（'+n+'）':'')+'</button></div>';
-  if(PR.tab==='bill')h+=PR.act?prWizard(u):prTabBill(u);
-  else if(PR.tab==='check')h+=prTabCheck(u);
-  else h+=prTabSum(u);
-  var b=prBody(h);
-  if(PR.tab==='bill'&&!PR.act){var qi=document.getElementById('prQ');if(qi&&PR._focusQ){qi.focus();var p=PR._focusQ;qi.setSelectionRange(p,p);PR._focusQ=0;}}
+  var s=prSnapOf(PR.pid);if(!s){PR.screen='mine';return prRMine();}
+  prHead('床 '+s.bed+'　'+s.name,prMDW(PR.date)+(PR.date===prToday()?'　今天':''),'back-mine');
+  var u=prU(),mine=prMineList(u),i=mine.indexOf(PR.pid);
+  var h=prDateBar()+'<div class="pr-pnav"><button data-act="pprev"'+(i>0?'':' disabled')+'>‹ 上一位</button><span>'+(i+1)+' / '+mine.length+'　'+prE(s.pid)+'</span><button data-act="pnext"'+(i<mine.length-1?'':' disabled')+'>下一位 ›</button></div>';
+  h+=prSecCommon(u)+prSecRoutine(u)+prSecDays(u);
+  prBody(h);
+  document.getElementById('prFab').innerHTML='<button class="pr-fab" data-act="pop" aria-label="計價">＋</button>';
+}
+function prMineList(u){var sm={};u.sel.forEach(function(k){sm[k]=1;});return (u.snap||[]).filter(function(x){return sm[x.k];}).map(function(x){return x.k;});}
+// 常用：點一下，把內含項目列入這床的常規（上處置）
+function prSecCommon(u){
+  var ix=prIdx(),rt={};prRt(u,PR.pid).forEach(function(r){rt[r.id]=1;});
+  var h='<div class="pr-sec">常用<small>點一下，內含項目列入這位病人的常規</small></div><div class="pr-chips">';
+  prCommon().forEach(function(c){
+    var its=(c.items||[]).filter(function(i){return ix.by[i];}),on=its.length&&its.every(function(i){return rt[i];});
+    h+='<button class="pr-chip'+(on?' on':'')+'" data-act="cm" data-id="'+prE(c.id)+'">'+prE(c.name)+'</button>';
+  });
+  return h+'</div>';
+}
+function prSecRoutine(u){
+  var ix=prIdx(),all=prRt(u,PR.pid);
+  var h='<div class="pr-sec">這位病人的所有常規<small>點一項可編輯、改頻率或移除</small></div><div class="pr-grp">';
+  if(!all.length)h+='<div class="pr-hint" style="padding:12px">還沒有常規。點上面的「常用」，或按右下角 ＋ 選項目再按 ⋯ 設為常規。</div>';
+  all.slice().sort(function(a,b){return (ix.pos[a.id]||0)-(ix.pos[b.id]||0);}).forEach(function(r){
+    var it=ix.by[r.id];
+    h+='<div class="pr-it" data-act="rt-edit" data-id="'+prE(r.id)+'" style="cursor:pointer"><div class="pr-nm">'+prE(it?it.name:'（項目已刪除）')+(it&&it.stop?'<b class="pr-warn">已停用</b>':'')+'<span class="pr-cd">'+prE(it?it.code:'')+'　'+(r.k==='qty'?'每日 ×'+r.q:'上處置')+'　'+prE(prFreqText(r))+'　自 '+prMD(r.from||PR.date)+'</span></div><span class="pr-more">⋯</span></div>';
+  });
+  h+='<div style="padding:4px 12px 8px"><button class="pr-link" style="margin:0;color:#dc2626;font-size:12px" data-act="rt-clear">病人資料有誤？清除這位病人全部常規</button></div></div>';
+  return h;
+}
+function prSecDays(u){
+  var ix=prIdx(),h='<div class="pr-sec">當日要核對的項目<small>前後各 2 天，共 5 天</small></div>';
+  for(var o=-2;o<=2;o++){
+    var d=prAdd(PR.date,o),sc=prSchedList(u,PR.pid,d).sort(function(a,b){return (ix.pos[a.id]||0)-(ix.pos[b.id]||0);}),rec=prRecOf(u,PR.pid,d);
+    var sk={};sc.forEach(function(r){sk[r.id]=1;});
+    var extra=Object.keys(rec).filter(function(i){return !sk[i]&&ix.by[i];}).sort(function(a,b){return ix.pos[a]-ix.pos[b];});
+    var done=sc.filter(function(r){var x=rec[r.id]||{};return x.a||x.m||x.q>0;}).length;
+    h+='<div class="pr-day'+(o===0?' cur':'')+'" data-date="'+d+'"><div class="pr-dayh"><b>'+prE(prMDW(d))+(o===0?'　當天':'')+'</b><small>'+(sc.length?'已核對 '+done+'/'+sc.length:'無常規')+'</small></div>';
+    sc.forEach(function(r){
+      var it=ix.by[r.id],x=rec[r.id]||{};
+      if(!it){h+='<div class="pr-it"><div class="pr-nm" style="color:#dc2626">（項目已被刪除）</div></div>';return;}
+      h+='<div class="pr-it" data-id="'+prE(r.id)+'"><div class="pr-nm">'+prE(it.name)+(it.stop?'<b class="pr-warn">已停用</b>':'')+'<span class="pr-cd">'+prE(it.code)+'　'+(r.k==='qty'?'每日 ×'+r.q:'上處置')+'</span></div>';
+      if(r.k==='auto')h+='<button class="pr-vb'+(x.a?' ok':'')+'" data-act="chk-ok">✓ 有上</button><button class="pr-vb'+(x.m?' bad':'')+'" data-act="chk-no">✗ 沒上</button>';
+      else if(x.q>0)h+='<button class="pr-qb" data-act="m">−</button><span class="pr-qn">'+x.q+'</span><button class="pr-qb" data-act="p">＋</button>';
+      else h+='<button class="pr-vb" data-act="chk-q" data-q="'+r.q+'">確認 ×'+r.q+'</button>';
+      h+='</div>';
+    });
+    if(extra.length){
+      h+='<div class="pr-xl">額外計價</div>';
+      extra.forEach(function(id){
+        var it=ix.by[id],x=rec[id];
+        h+='<div class="pr-it" data-id="'+prE(id)+'"><div class="pr-nm">'+prE(it.name)+'<span class="pr-cd">'+prE(it.code)+'</span></div>'
+          +(x.a?'<span class="pr-qn" style="color:#16a34a">✓</span>':(x.m?'<span class="pr-qn bad">✗</span>':'<button class="pr-qb" data-act="m">−</button><span class="pr-qn">'+x.q+'</span><button class="pr-qb" data-act="p">＋</button>'))
+          +'<button class="pr-more" data-act="rec-del" aria-label="移除">✕</button></div>';
+      });
+    }
+    h+='</div>';
+  }
+  return h;
 }
 
-/* —— 計價頁籤（甲） —— */
+/* ───────── ＋ 計價彈窗（甲：分組清單；我常用＝組合＋釘選） ───────── */
 function prRow(it,u){
   var r=prRecOf(u,PR.pid,PR.date)[it.id]||{},dis=it.stop;
   var mark=r.a?'✓':(r.m?'✗':(r.q||0));
@@ -221,40 +360,49 @@ function prRow(it,u){
       +'<button class="pr-more" data-act="rt" aria-label="設為常規">⋯</button>')
     +'</div>';
 }
-function prTabBill(u){
-  var ix=prIdx(),h='<div class="pr-search"><input type="text" id="prQ" placeholder="搜尋項目名稱或代碼" value="'+prE(PR.q)+'"></div>';
-  var q=PR.q.trim().toLowerCase();
+function prBillRes(u){
+  var ix=prIdx(),q=PR.q.trim().toLowerCase(),h='';
   if(q){
-    var hit=ix.items.filter(function(i){return (i.name+i.code).toLowerCase().indexOf(q)>=0;});
-    return h+'<div class="pr-grp">'+(hit.map(function(i){return prRow(i,u);}).join('')||'<div class="pr-hint" style="padding:12px">找不到</div>')+'</div>';
+    var hit=ix.items.filter(function(i){return (i.name+i.code).toLowerCase().indexOf(q)>=0;}).slice(0,80);
+    return '<div class="pr-grp">'+(hit.map(function(i){return prRow(i,u);}).join('')||'<div class="pr-hint" style="padding:12px">找不到</div>')+'</div>';
   }
   var combos=prPubCombos().concat(u.combos.map(function(c){c._mine=1;return c;}));
-  var pins=u.pins.map(function(i){return ix.by[i];}).filter(Boolean);
-  var op=PR.open.fav!==false;
+  var pins=u.pins.map(function(i){return ix.by[i];}).filter(Boolean),op=PR.open.fav!==false;
   h+='<div class="pr-grp"><div class="pr-gh" data-act="gtoggle" data-g="fav">⭐ 我常用<small>連鎖組合＋釘選項目</small></div>';
   if(op){
     h+='<div class="pr-cgrid">'+combos.map(function(c){return '<button class="pr-cb'+(c._mine?' mine':'')+'" data-act="combo" data-id="'+prE(c.id)+'"><span>'+prE(c.icon||'🧾')+'</span>'+prE(c.name)+'</button>';}).join('')+'</div>'
       +'<div class="pr-hint" style="padding:0 12px">點組合：回答幾個問題，一次帶出相關項目。點項目左邊的 ★ 可釘選單項。</div>'
-      +(pins.length?pins.map(function(i){return prRow(i,u);}).join(''):'')
+      +pins.map(function(i){return prRow(i,u);}).join('')
       +'<div style="padding:4px 12px 12px"><button class="pr-link" style="margin:0" data-act="mycombos">⚙ 管理我的組合</button></div>';
   }
   h+='</div>';
-  ix.groups.forEach(function(gg,gi){
-    var g=gg.g,c=g.items.filter(function(it){var r=prRecOf(u,PR.pid,PR.date)[it.id];return r&&(r.q||r.a||r.m);}).length,o=!!PR.open[g.id];
+  var rec=prRecOf(u,PR.pid,PR.date);
+  ix.groups.forEach(function(gg){
+    var g=gg.g,c=g.items.filter(function(it){var r=rec[it.id];return r&&(r.q||r.a||r.m);}).length,o=!!PR.open[g.id];
     h+='<div class="pr-grp"><div class="pr-gh" data-act="gtoggle" data-g="'+prE(g.id)+'">'+(o?'▾':'▸')+' '+prE(g.name)+'<small>第'+gg.col+'欄</small><span class="pr-cnt'+(c?'':' z')+'">'+(c||g.items.length)+'</span></div>';
     if(o)h+=g.items.map(function(it){return prRow(ix.by[it.id],u);}).join('');
     h+='</div>';
   });
   return h;
 }
-function prRowClick(act,id){
-  var u=prU(),r=prRecOf(u,PR.pid,PR.date)[id]||{},it=prIdx().by[id];
-  if(act==='p'){if(r.a){prToast('這項已上處置，不用再記數量');return;}prRecSet(PR.pid,PR.date,id,{q:(r.q||0)+1});}
-  else if(act==='m'){if(r.q>0)prRecSet(PR.pid,PR.date,id,{q:r.q-1});else if(r.m||r.a)prRecSet(PR.pid,PR.date,id,null);}
-  else if(act==='auto'){prRecSet(PR.pid,PR.date,id,r.a?null:{a:true});}
+function prPopRes(){var r=document.getElementById('prRes');if(r&&PR.pop&&!PR.act)r.innerHTML=prBillRes(prU());}
+function prPopFull(){
+  var pop=document.getElementById('prPop');if(!pop)return;
+  if(!PR.pop){pop.innerHTML='';pop.style.display='none';return;}
+  pop.style.display='flex';
+  var s=prSnapOf(PR.pid)||{bed:'',name:''},u=prU();
+  var h='<div class="pr-pophd"><button class="pr-btn p" style="height:38px" data-act="pop-close">完成</button><div class="pr-title"><b>計價</b><small>床 '+prE(s.bed)+'　'+prE(s.name)+'　'+prE(prMDW(PR.date))+'</small></div><span style="width:70px"></span></div>';
+  if(PR.act)h+='<div class="pr-popbody" id="prPopBody">'+prWizard(u)+'</div>';
+  else h+='<div class="pr-popbody" id="prPopBody"><div class="pr-search"><input type="text" id="prQ" placeholder="搜尋項目名稱或代碼" value="'+prE(PR.q)+'" autocomplete="off"></div><div id="prRes">'+prBillRes(u)+'</div></div>';
+  pop.innerHTML=h;
+}
+function prRowClick(act,id,date){
+  var u=prU(),r=prRecOf(u,PR.pid,date)[id]||{};
+  if(act==='p'){if(r.a){prToast('這項已上處置，不用再記數量');return false;}prRecSet(PR.pid,date,id,{q:(r.q||0)+1});}
+  else if(act==='m'){if(r.q>0)prRecSet(PR.pid,date,id,{q:r.q-1});else if(r.m||r.a)prRecSet(PR.pid,date,id,null);}
+  else if(act==='auto'){prRecSet(PR.pid,date,id,r.a?null:{a:true});}
   else if(act==='pin'){prUpd(function(x){var i=x.pins.indexOf(id);if(i>=0)x.pins.splice(i,1);else x.pins.push(id);});}
-  else if(act==='rt'){prOpenRt(id);return;}
-  prKeep();prRender();
+  return true;
 }
 
 /* —— 連鎖組合精靈 —— */
@@ -292,7 +440,7 @@ function prWzOk(){
     if(o.auto){prRecSet(PR.pid,PR.date,o.id,{a:true});n++;}
     else if(o.qty>0&&!r.a){prRecSet(PR.pid,PR.date,o.id,{q:(r.q||0)+o.qty});n++;}
   });
-  PR.act=null;prToast('已加入 '+n+' 項');prRender();
+  PR.act=null;prToast('已加入 '+n+' 項');prPopFull();
 }
 
 /* —— 常規編輯（上處置／每日數量） —— */
@@ -306,7 +454,7 @@ function prRenderModal(){
   var box=document.getElementById('prModal');if(!box)return;
   var m=PR.m;if(!m){box.innerHTML='';return;}
   var it=prIdx().by[m.id]||{name:'（已刪除）',code:''};
-  var h='<div class="pr-mask" data-act="m-close"></div><div class="pr-sheet"><div class="pr-sh"><span>設為常規（每天自動出現）</span><button class="pr-btn" style="height:34px" data-act="m-close">關閉</button></div><div class="pr-sb">'
+  var h='<div class="pr-mask" data-act="m-close"></div><div class="pr-sheet"><div class="pr-sh"><span>常規（每天自動出現）</span><button class="pr-btn" style="height:34px" data-act="m-close">關閉</button></div><div class="pr-sb">'
     +'<div class="pr-ql" style="margin:4px 0 10px;font-size:16px">'+prE(it.name)+'<small style="display:block;font-weight:500;color:#94a3b8">'+prE(it.code)+'</small></div>'
     +'<div class="pr-lb">類型</div><div class="pr-seg"><button data-act="m-k" data-v="auto" class="'+(m.k==='auto'?'on':'')+'">上處置（每日打 ✓）</button><button data-act="m-k" data-v="qty" class="'+(m.k==='qty'?'on':'')+'">每日記數量</button></div>';
   if(m.k==='qty')h+='<div class="pr-lb">每天數量</div><input type="number" inputmode="numeric" class="pr-in" id="prMq" value="'+m.q+'" min="1">';
@@ -331,83 +479,19 @@ function prMSave(){
   var rt={id:m.id,k:m.k,from:m.from};
   if(m.k==='qty')rt.q=m.q;if(m.until)rt.until=m.until;
   if(m.freq==='every')rt.every=m.every;if(m.freq==='dows')rt.dows=m.dows.slice();
-  prUpd(function(u){var p=u.pts[PR.pid]=u.pts[PR.pid]||{st:{},rt:[]};p.rt=(p.rt||[]).filter(function(r){return r.id!==m.id;});p.rt.push(rt);});
-  PR.m=null;prToast('已設為常規');prKeep();prRender();
-}
-
-/* —— 夜班核對頁籤 —— */
-function prTabCheck(u){
-  var ix=prIdx(),pid=PR.pid,h='';
-  h+='<div class="pr-sec">病人狀態<small>點選切換；氧氣、約束會參考交班單</small></div><div class="pr-chips">';
-  PR_STATUSES.forEach(function(s){
-    var on=prStOn(u,pid,s),exp=((u.pts[pid]||{}).st||{})[s]!==undefined;
-    h+='<button class="pr-chip'+(on?' on':'')+'" data-act="st" data-s="'+prE(s)+'">'+prE(s)+(on&&!exp&&prStDerived(pid,s)?'<i>交班單</i>':'')+'</button>';
-  });
-  h+='</div>';
-  var sm=prStmap(),sug=[],rtIds={};prRt(u,pid).forEach(function(r){rtIds[r.id]=1;});
-  PR_STATUSES.forEach(function(s){if(prStOn(u,pid,s))(sm[s]||[]).forEach(function(id){if(ix.by[id]&&!rtIds[id]&&!sug.some(function(x){return x.id===id;}))sug.push({id:id,s:s});});});
-  if(sug.length){
-    h+='<div class="pr-sec">依狀態，通常會上處置<small>還沒列入這位病人的常規</small></div><div class="pr-grp">';
-    sug.forEach(function(x){var it=ix.by[x.id];h+='<div class="pr-it"><div class="pr-nm">'+prE(it.name)+'<span class="pr-cd">'+prE(it.code)+'　'+prE(x.s)+'</span></div><button class="pr-btn p" style="height:34px;padding:0 12px" data-act="rt-add" data-id="'+prE(x.id)+'">＋列入常規</button></div>';});
-    h+='<div style="padding:8px 12px"><button class="pr-btn" style="height:38px;width:100%" data-act="rt-addall">全部列入常規（上處置）</button></div></div>';
-  }
-  var sc=prSchedList(u,pid,PR.date),rec=prRecOf(u,pid,PR.date),done=sc.filter(function(r){var x=rec[r.id]||{};return x.a||x.m||x.q>0;}).length;
-  h+='<div class="pr-sec">'+prE(prMDW(PR.date))+' 要核對的項目<small>'+(sc.length?('已核對 '+done+'/'+sc.length):'尚無常規')+'</small></div><div class="pr-grp">';
-  if(!sc.length)h+='<div class="pr-hint" style="padding:12px">這位病人還沒有常規項目。在「計價」頁籤點項目右邊的 ⋯ ，或用上面的狀態帶入。</div>';
-  sc.sort(function(a,b){return (ix.pos[a.id]||0)-(ix.pos[b.id]||0);}).forEach(function(r){
-    var it=ix.by[r.id],x=rec[r.id]||{};
-    if(!it){h+='<div class="pr-it"><div class="pr-nm" style="color:#dc2626">（項目已被刪除）</div><button class="pr-btn" data-act="rt-edit" data-id="'+prE(r.id)+'">移除</button></div>';return;}
-    h+='<div class="pr-it" data-id="'+prE(r.id)+'"><div class="pr-nm">'+prE(it.name)+(it.stop?'<b class="pr-warn">已停用</b>':'')+'<span class="pr-cd">'+prE(it.code)+'　'+(r.k==='qty'?'每日 ×'+r.q:'上處置')+'　'+prE(prFreqText(r))+'</span></div>';
-    if(r.k==='auto')h+='<button class="pr-vb'+(x.a?' ok':'')+'" data-act="chk-ok">✓ 有上</button><button class="pr-vb'+(x.m?' bad':'')+'" data-act="chk-no">✗ 沒上</button>';
-    else if(x.q>0)h+='<button class="pr-qb" data-act="m">−</button><span class="pr-qn">'+x.q+'</span><button class="pr-qb" data-act="p">＋</button>';
-    else h+='<button class="pr-vb" data-act="chk-q" data-q="'+r.q+'">確認 ×'+r.q+'</button>';
-    h+='<button class="pr-more" data-act="rt-edit" data-id="'+prE(r.id)+'" aria-label="編輯常規">⋯</button></div>';
-  });
-  h+='</div>';
-  var all=prRt(u,pid);
-  if(all.length){
-    h+='<div class="pr-sec">這位病人的所有常規<small>點 ⋯ 編輯或移除</small></div><div class="pr-grp">';
-    all.slice().sort(function(a,b){return (ix.pos[a.id]||0)-(ix.pos[b.id]||0);}).forEach(function(r){var it=ix.by[r.id];h+='<div class="pr-it"><div class="pr-nm">'+prE(it?it.name:'（已刪除）')+'<span class="pr-cd">'+(r.k==='qty'?'每日 ×'+r.q:'上處置')+'　'+prE(prFreqText(r))+'　自 '+prMD(r.from||PR.date)+'</span></div><button class="pr-more" data-act="rt-edit" data-id="'+prE(r.id)+'">⋯</button></div>';});
-    h+='<div style="padding:8px 12px"><button class="pr-link" style="margin:0;color:#dc2626" data-act="rt-clear">病人換人了？清除這床全部常規</button></div></div>';
-  }
-  return h;
+  prUpd(function(u){var p=u.pts[PR.pid]=u.pts[PR.pid]||{rt:[]};p.rt=(p.rt||[]).filter(function(r){return r.id!==m.id;});p.rt.push(rt);});
+  PR.m=null;prToast('已儲存常規');prKeep();prRender();
 }
 function prAddRt(ids){
   prUpd(function(u){
-    var p=u.pts[PR.pid]=u.pts[PR.pid]||{st:{},rt:[]};p.rt=p.rt||[];
+    var p=u.pts[PR.pid]=u.pts[PR.pid]||{rt:[]};p.rt=p.rt||[];
     ids.forEach(function(id){if(!p.rt.some(function(r){return r.id===id;}))p.rt.push({id:id,k:'auto',from:PR.date});});
   });
 }
 
-/* —— 本日清單 —— */
-function prSumData(u){
-  var ix=prIdx(),pid=PR.pid,rec=prRecOf(u,pid,PR.date),ids=Object.keys(rec).filter(function(i){return ix.by[i];});
-  ids.sort(function(a,b){return ix.pos[a]-ix.pos[b];});
-  var sc=prSchedList(u,pid,PR.date).filter(function(r){var x=rec[r.id]||{};return ix.by[r.id]&&!(x.a||x.m||x.q>0);});
-  sc.sort(function(a,b){return ix.pos[a.id]-ix.pos[b.id];});
-  return {a:ids.filter(function(i){return rec[i].a;}),m:ids.filter(function(i){return rec[i].m;}),q:ids.filter(function(i){return rec[i].q>0&&!rec[i].a&&!rec[i].m;}),todo:sc,rec:rec};
-}
-function prSumLine(id,right){var it=prIdx().by[id];return '<div class="pr-sl"><div>'+prE(it.name)+'<i>'+prE(it.code)+'　第'+it.col+'欄・'+prE(it.gname)+'</i></div><div class="pr-sq">'+right+'</div></div>';}
-function prTabSum(u){
-  var D=prSumData(u),h='',any=D.a.length+D.m.length+D.q.length;
-  if(D.todo.length){h+='<div class="pr-sec warn">還沒核對的常規（'+D.todo.length+'）</div><div class="pr-grp pr-padg">'+D.todo.map(function(r){return prSumLine(r.id,r.k==='qty'?'×'+r.q:'?');}).join('')+'</div>';}
-  if(D.m.length)h+='<div class="pr-sec bad">沒上處置，請行政人員補上（'+D.m.length+'）</div><div class="pr-grp pr-padg">'+D.m.map(function(i){return prSumLine(i,'✗');}).join('')+'</div>';
-  if(D.q.length)h+='<div class="pr-sec">需手動入帳：記數量（'+D.q.length+'）</div><div class="pr-grp pr-padg">'+D.q.map(function(i){return prSumLine(i,D.rec[i].q);}).join('')+'</div>';
-  if(D.a.length)h+='<div class="pr-sec ok">已上處置，打 ✓（'+D.a.length+'）</div><div class="pr-grp pr-padg">'+D.a.map(function(i){return prSumLine(i,'✓');}).join('')+'</div>';
-  if(!any&&!D.todo.length)h+='<div class="pr-empty">這一天還沒有計價項目。</div>';
-  else h+='<div class="pr-hint" style="padding:8px 4px">排序依紙本位置（第幾欄・哪個分組），行政人員對帳時可照紙本找。</div><div style="padding:0 0 12px"><button class="pr-btn" style="width:100%" data-act="copy">複製成文字</button></div>';
-  return h;
-}
-function prCopyText(){
-  var u=prU(),D=prSumData(u),ix=prIdx().by,e=hoEntry(PR.pid),L=['床 '+(e?hoLabelOf(e):PR.pid)+'　'+prMDW(PR.date)];
-  var add=function(t,ids,f){if(ids.length){L.push('【'+t+'】');ids.forEach(function(i){L.push(ix[i].code+' '+ix[i].name+f(i));});}};
-  add('沒上處置，請補上',D.m,function(){return '';});add('數量',D.q,function(i){return ' ×'+D.rec[i].q;});add('已上處置 ✓',D.a,function(){return '';});
-  return L.join('\n');
-}
-
 /* ───────── 我的組合（個人）管理頁 ───────── */
 function prRCombos(){
-  prHead('我的常用組合','只有你看得到','back');
+  prHead('我的常用組合','只有你看得到','back-p');
   prBody('<div id="prComboBox"></div>');
   prComboEditor(document.getElementById('prComboBox'),{
     get:function(){return prU().combos;},
@@ -417,114 +501,125 @@ function prRCombos(){
   });
 }
 
-/* ───────── 列印 ───────── */
+/* ───────── 列印：選擇要印的病人 → 預覽 → 列印（版面見 clinical-pricing-print.js） ───────── */
 function prDefaultGroup(){var d=prDow(PR.date);return (d>=1&&d<=4)?'wk1':'wk2';}
+function prMD2(s){var d=prParse(s),z=function(n){return (n<10?'0':'')+n;};return z(d.getMonth()+1)+'/'+z(d.getDate());}   // MM/DD，不印星期
 function prRPrintOpt(){
-  prHead('列印計價單','','back-pt');
+  prHead('列印計價單','','back-print');
   if(!PR.pr.grp)PR.pr.grp=prDefaultGroup();
-  var h='<div class="pr-hint">紙本每張記 2 天：左格第 1 天、右格第 2 天。「上處置」常規會預先印 ✓，每日數量的常規印數量。</div>'
-    +'<div class="pr-lb">哪一週的哪一組</div>'+prDateBar()
-    +'<div class="pr-seg"><button data-act="pg" data-v="wk1" class="'+(PR.pr.grp==='wk1'?'on':'')+'">週一～週四（2 張）</button><button data-act="pg" data-v="wk2" class="'+(PR.pr.grp==='wk2'?'on':'')+'">週五～週日（2 張）</button></div>'
-    +'<div class="pr-lb">病人</div><div class="pr-seg"><button data-act="ps" data-v="one" class="'+(PR.pr.scope==='one'?'on':'')+'"'+(PR.pid?'':' disabled')+'>只印這床'+(PR.pid?'（'+prE(PR.pid)+'）':'')+'</button><button data-act="ps" data-v="all" class="'+(PR.pr.scope==='all'?'on':'')+'">我的全部病人</button></div>'
-    +'<div style="margin-top:18px"><button class="pr-btn p" style="width:100%;height:52px" data-act="pgo">產生預覽</button></div>';
+  var u=prU(),snap=prSnap(),sm={};u.sel.forEach(function(k){sm[k]=1;});
+  if(!PR.pr.sel)PR.pr.sel=PR.pid?[PR.pid]:u.sel.slice();
+  var on={};PR.pr.sel.forEach(function(k){on[k]=1;});
+  var h='<div class="pr-hint">每張紙記 2 天（左格第 1 天、右格第 2 天）；「上處置」常規預先印 ✓，每日數量的常規印數量。</div>'
+    +'<div class="pr-lb">起始日期（從這天開始印，同一組的後面幾天一起印）</div>'+prDateBar()
+    +'<div class="pr-hint" style="margin:6px 0">'+prPagePlanText()+'</div>'
+    +'<div class="pr-lb">要列印的病人（已選 '+PR.pr.sel.filter(function(k){return snap.some(function(x){return x.k===k;});}).length+' 位）</div>'
+    +'<div class="pr-row" style="margin-bottom:8px"><button class="pr-btn" style="flex:1;height:40px" data-act="pall">全選（我的病人）</button><button class="pr-btn" style="flex:1;height:40px" data-act="pall-all">全選（全部住院）</button><button class="pr-btn" style="flex:1;height:40px" data-act="pnone">全不選</button></div>'
+    +'<div class="pr-pgrid" id="prPG">'+snap.map(function(x){return prTile(x,!!on[x.k],(sm[x.k]?'':'dim')).replace('<div class="pr-pt','<div data-act="ptog" data-k="'+prE(x.k)+'" class="pr-pt')+'';}).join('')+'</div>'
+    +'<div class="pr-hint" style="margin-top:6px">淡色的是你沒有選取的病人，也可以點選來印。</div>'
+    +'<div style="margin-top:12px"><button class="pr-btn p" style="width:100%;height:52px" data-act="pgo">產生預覽</button></div>';
   prBody(h);
 }
-function prWeekStart(date,grp){ // 回傳該組的第一天
-  var dow=prDow(date),mon=prAdd(date,-((dow+6)%7));  // 該週一
-  return grp==='wk1'?mon:prAdd(mon,4);
-}
+function prPagePlan(start){   // 週一～四一組（2張：一/二、三/四）、週五～日一組（2張：五/六、日）；起始日之前的日期不印，空的面跳過
+  var dow=prDow(start),mon=prAdd(start,-((dow+6)%7)),g1=dow>=1&&dow<=4,b=g1?mon:prAdd(mon,4);
+  var pairs=g1?[[0,1],[2,3]]:[[0,1],[2]],pages=[];
+  pairs.forEach(function(pr){var ds=pr.map(function(i){return prAdd(b,i);}).filter(function(d){return d>=start;});if(ds.length)pages.push(ds);});
+  return pages;}
+function prPagePlanText(){var pg=prPagePlan(PR.date);return '每位病人 '+pg.length+' 張：'+pg.map(function(p,i){return (i?'背面 ':'正面 ')+p.map(prMD2).join('、');}).join('；');}
+function prWeekStart(date,grp){var dow=prDow(date),mon=prAdd(date,-((dow+6)%7));return grp==='wk1'?mon:prAdd(mon,4);}
+function prTicks(u,pid,date){var m={};prSchedList(u,pid,date).forEach(function(r){m[r.id]=(r.k==='qty'?r.q:'✓');});return m;}
 function prSheetHtml(u,pid,d1,d2){
-  var f=prForm(),ix=prIdx(),e=hoEntry(pid),sc1={},sc2={};
-  prSchedList(u,pid,d1).forEach(function(r){sc1[r.id]=r;});if(d2)prSchedList(u,pid,d2).forEach(function(r){sc2[r.id]=r;});
-  var cell=function(m,id){var r=m[id];return r?(r.k==='qty'?r.q:'✓'):'';};
-  var h='<div class="pr-ps"><div class="pr-psh"><b>內科病房治療費用及衛材使用紀錄單</b><span>床號：<u>'+prE(e?hoLabelOf(e):pid)+'</u></span></div><div class="pr-pcols">';
-  f.cols.forEach(function(c){
-    h+='<table class="pr-pc"><colgroup><col class="q"><col class="q"><col class="c"><col></colgroup><tr class="hd"><th>'+prMD(d1)+'</th><th>'+(d2?prMD(d2):'')+'</th><th>代碼</th><th>項　目</th></tr>';
-    c.groups.forEach(function(g){
-      h+='<tr class="gn"><td colspan="4">'+prE(g.name)+'</td></tr>';
-      g.items.forEach(function(it){
-        h+='<tr'+(it.stop?' class="st"':'')+'><td>'+(it.stop?'':cell(sc1,it.id))+'</td><td>'+(it.stop||!d2?'':cell(sc2,it.id))+'</td><td>'+prE(it.code)+'</td><td>'+prE(it.name)+(it.stop?'（停用）':'')+'</td></tr>';
-      });
-    });
-    h+='</table>';
-  });
-  h+='</div><div class="pr-psf"><span>日期：'+prMDW(d1)+(d2?'　'+prMDW(d2):'')+'</span><span>'+prE(f.version||PR_DEFAULT_FORM.version||'')+'</span></div></div>';
-  return h;
+  var s=prSnapOf(pid)||{bed:pid};
+  return prSheetRender({form:prForm(),bed:s.bed,d1:prMD2(d1),d2:d2?prMD2(d2):'',t1:prTicks(u,pid,d1),t2:d2?prTicks(u,pid,d2):{},P:prPrintParams()});
 }
+function prPrintParams(){var P=prClone(PR_PRINT_DEF);try{var o=JSON.parse(ls('ward_pr_print')||'null');if(o)Object.keys(o).forEach(function(k){P[k]=o[k];});}catch(e){}return P;}
 function prPrintPreview(){
-  var u=prU(),start=prWeekStart(PR.date,PR.pr.grp),pids=PR.pr.scope==='all'?hoSortedRoster().map(function(e){return e.pid;}):[PR.pid];
-  pids=pids.filter(Boolean);if(!pids.length){prToast('沒有病人可以列印');return;}
-  var pairs=PR.pr.grp==='wk1'?[[start,prAdd(start,1)],[prAdd(start,2),prAdd(start,3)]]:[[start,prAdd(start,1)],[prAdd(start,2),null]];
-  var h='';pids.forEach(function(pid){pairs.forEach(function(p){h+=prSheetHtml(u,pid,p[0],p[1]);});});
+  var u=prU(),snap=prSnap();
+  var pids=snap.filter(function(x){return PR.pr.sel.indexOf(x.k)>=0;}).map(function(x){return x.k;});   // 依床號順序
+  if(!pids.length){prToast('請先選擇要列印的病人');return;}
+  var pairs=prPagePlan(PR.date);
+  var P=prPrintParams(),h='';pids.forEach(function(pid){pairs.forEach(function(p){h+=prSheetHtml(u,pid,p[0],p[1]||null);});});
   var old=document.getElementById('prPrintRoot');if(old)old.remove();
   var r=document.createElement('div');r.id='prPrintRoot';r.className='pr-printroot';
-  r.innerHTML='<div class="pr-pbar"><button class="pr-btn" data-pact="close">關閉</button><span>共 '+(pids.length*2)+' 張</span><button class="pr-btn p" data-pact="print">列印</button></div><div class="pr-pwrap">'+h+'</div>';
+  r.innerHTML='<style>'+prPrintCss(P)+'</style><div class="pr-pbar"><button class="pr-btn" data-pact="close">關閉</button><span>'+pids.length+' 位病人，共 '+(pids.length*pairs.length)+' 張</span><button class="pr-btn p" data-pact="print">列印</button></div><div class="pr-pwrap">'+h+'</div>';
   r.addEventListener('click',function(e){var b=e.target.closest('[data-pact]');if(!b)return;if(b.dataset.pact==='close')r.remove();else window.print();});
   document.body.appendChild(r);document.body.classList.add('pr-printing');
+  prSheetFit(r,P);
   var obs=new MutationObserver(function(){if(!document.getElementById('prPrintRoot')){document.body.classList.remove('pr-printing');obs.disconnect();}});obs.observe(document.body,{childList:true});
 }
 
 /* ───────── 事件 ───────── */
 function prOnInput(e){
   var t=e.target;
-  if(t.id==='prQ'){PR.q=t.value;PR._focusQ=t.selectionStart||t.value.length;prRender();return;}
+  if(t.id==='prQ'){if(e.isComposing)return;PR.q=t.value;prPopRes();return;}   // 輸入中文（注音）時不重畫，組字完成後才更新
   if(t.classList&&t.classList.contains('pr-sugq')&&PR.act&&PR.act.out){PR.act.out[+t.dataset.i].qty=Math.max(0,+t.value||0);}
 }
 function prOnChange(e){
   var t=e.target;
   if(t.id==='prDateIn'&&t.value){PR.date=t.value;prRender();}
 }
+function prDateOf(a){var d=a.closest('[data-date]');return d?d.dataset.date:PR.date;}
+function prAfterRow(){if(PR.pop){prPopRes();}else{prKeep();prRender();}}
 function prOnClick(e){
   var a=e.target.closest('[data-act]');if(!a||!PR.root||!PR.root.contains(a))return;
   var ds=a.dataset,act=ds.act,row=a.closest('[data-id]');
   switch(act){
     case 'close':prClose();break;
-    case 'back':PR.screen='pt';PR.pid=null;PR.act=null;PR.q='';prRender();break;
-    case 'back-pt':PR.screen=PR.pid?'p':'pt';prRender();break;
-    case 'user':hoSetUser(ds.n);PR.screen='pt';prPrune();prRender();break;
-    case 'switch-user':PR.screen='user';prRender();break;
-    case 'dprev':PR.date=prAdd(PR.date,-1);prRender();break;
-    case 'dnext':PR.date=prAdd(PR.date,1);prRender();break;
+    case 'back-list':PR.screen='list';PR.sel=null;prRender();break;
+    case 'back-mine':PR.screen='mine';PR.pid=null;PR.act=null;PR.pop=false;prRender();break;
+    case 'back-p':PR.screen='p';prRender();break;
+    case 'back-print':PR.screen=PR.pid?'p':'mine';prRender();break;
+    case 'user':hoSetUser(ds.n);PR.screen='list';PR.sel=null;prPrune();if(!prU().snap)prUpdateList(true);prRender();break;
+    case 'upd':if(prUpdateList(false)!==false){PR.sel=null;prRender();}break;
+    case 'go-mine':PR.screen='mine';prRender();break;
+    case 'dprev':PR.date=prAdd(PR.date,-1);prKeep();prRender();break;
+    case 'dnext':PR.date=prAdd(PR.date,1);prKeep();prRender();break;
     case 'dpick':{var di=document.getElementById('prDateIn');if(di){try{di.showPicker();}catch(_){di.focus();di.click();}}break;}
-    case 'pt':PR.pid=ds.pid;PR.screen='p';PR.tab='bill';PR.act=null;PR.q='';prRender();break;
-    case 'tab':PR.tab=ds.t;PR.act=null;prRender();break;
-    case 'gtoggle':{var g=ds.g;PR.open[g]=(g==='fav')?(PR.open.fav===false):!PR.open[g];prKeep();prRender();break;}
-    case 'p':case 'm':case 'auto':case 'pin':case 'rt':
-      if(row)prRowClick(act==='rt'?'rt':act,row.dataset.id);break;
-    case 'combo':{var c=prFindCombo(ds.id);if(c){PR.act={c:c,a:{},s:0,out:null};prRender();}break;}
-    case 'mycombos':PR.screen='combos';prRender();break;
+    case 'pt':PR.pid=ds.k;PR.screen='p';PR.act=null;PR.q='';prRender();break;
+    case 'pprev':case 'pnext':{var ml=prMineList(prU()),i=ml.indexOf(PR.pid)+(act==='pnext'?1:-1);if(ml[i]){PR.pid=ml[i];prRender();var bd=document.getElementById('prBody');if(bd)bd.scrollTop=0;}break;}
+    case 'pop':PR.pop=true;PR.act=null;PR.q='';prPopFull();break;
+    case 'pop-close':PR.pop=false;PR.act=null;prKeep();prRender();break;
+    case 'gtoggle':{var g=ds.g;PR.open[g]=(g==='fav')?(PR.open.fav===false):!PR.open[g];prPopRes();break;}
+    case 'p':case 'm':case 'auto':case 'pin':
+      if(row&&prRowClick(act,row.dataset.id,prDateOf(a))!==false)prAfterRow();break;
+    case 'rt':if(row)prOpenRt(row.dataset.id);break;
+    case 'rec-del':{prRecSet(PR.pid,prDateOf(a),row.dataset.id,null);prKeep();prRender();break;}
+    case 'combo':{var c=prFindCombo(ds.id);if(c){PR.act={c:c,a:{},s:0,out:null};prPopFull();}break;}
+    case 'mycombos':PR.pop=false;PR.screen='combos';prRender();break;
     case 'wz-opt':{
       var A=PR.act,qs=prVisQs(A.c,A.a),q=qs[A.s];
       if(q.type==='multi'){var arr=A.a[q.id]=A.a[q.id]||[],i=arr.indexOf(ds.v);if(i>=0)arr.splice(i,1);else arr.push(ds.v);a.classList.toggle('on');}
-      else{A.a[q.id]=ds.v;A.s++;A.out=null;prRender();}
+      else{A.a[q.id]=ds.v;A.s++;A.out=null;prPopFull();}
       break;}
-    case 'wz-next':{var A2=PR.act,q2=prVisQs(A2.c,A2.a)[A2.s],w=document.getElementById('prWn');if(w)A2.a[q2.id]=w.value;A2.s++;A2.out=null;prRender();break;}
-    case 'wz-back':{if(PR.act.out){PR.act.out=null;PR.act.s=Math.max(0,prVisQs(PR.act.c,PR.act.a).length-1);if(!PR.act.c.qs.length)PR.act=null;}else if(PR.act.s>0)PR.act.s--;else PR.act=null;prRender();break;}
+    case 'wz-next':{var A2=PR.act,q2=prVisQs(A2.c,A2.a)[A2.s],w=document.getElementById('prWn');if(w)A2.a[q2.id]=w.value;A2.s++;A2.out=null;prPopFull();break;}
+    case 'wz-back':{if(PR.act.out){PR.act.out=null;PR.act.s=Math.max(0,prVisQs(PR.act.c,PR.act.a).length-1);if(!PR.act.c.qs.length)PR.act=null;}else if(PR.act.s>0)PR.act.s--;else PR.act=null;prPopFull();break;}
     case 'sug-auto':{var o=PR.act.out[+ds.i];o.auto=!o.auto;a.classList.toggle('on',o.auto);break;}
     case 'wz-ok':prWzOk();break;
-    case 'st':{prUpd(function(u){var p=u.pts[PR.pid]=u.pts[PR.pid]||{st:{},rt:[]};p.st=p.st||{};p.st[ds.s]=!prStOn(u,PR.pid,ds.s);});prKeep();prRender();break;}
-    case 'rt-add':prAddRt([ds.id]);prToast('已列入常規');prKeep();prRender();break;
-    case 'rt-addall':{var u2=prU(),sm=prStmap(),ids=[];PR_STATUSES.forEach(function(s){if(prStOn(u2,PR.pid,s))(sm[s]||[]).forEach(function(i){if(prIdx().by[i]&&ids.indexOf(i)<0)ids.push(i);});});prAddRt(ids);prToast('已列入 '+ids.length+' 項');prKeep();prRender();break;}
+    case 'cm':{
+      var cm=prCommon().filter(function(x){return x.id===ds.id;})[0];if(!cm)break;
+      var ix=prIdx(),its=(cm.items||[]).filter(function(i){return ix.by[i];}),have={};prRt(prU(),PR.pid).forEach(function(r){have[r.id]=1;});
+      var missing=its.filter(function(i){return !have[i];});
+      if(!its.length){prToast('「'+cm.name+'」還沒有內含項目（系統管理 → 常用內含）');break;}
+      if(missing.length){prAddRt(missing);prToast('已列入 '+missing.length+' 項常規');}
+      else if(confirm('「'+cm.name+'」的 '+its.length+' 項常規都已列入。要從這位病人移除它們嗎？')){prUpd(function(u){var p=u.pts[PR.pid];if(p)p.rt=(p.rt||[]).filter(function(r){return its.indexOf(r.id)<0;});});}
+      prKeep();prRender();break;}
     case 'rt-edit':prOpenRt(ds.id);break;
-    case 'rt-clear':if(confirm('清除這床全部常規？（不會動已記的計價紀錄）')){prUpd(function(u){if(u.pts[PR.pid])u.pts[PR.pid].rt=[];});prKeep();prRender();}break;
-    case 'chk-ok':{var id1=row.dataset.id,r1=prRecOf(prU(),PR.pid,PR.date)[id1]||{};prRecSet(PR.pid,PR.date,id1,r1.a?null:{a:true});prKeep();prRender();break;}
-    case 'chk-no':{var id2=row.dataset.id,r2=prRecOf(prU(),PR.pid,PR.date)[id2]||{};prRecSet(PR.pid,PR.date,id2,r2.m?null:{m:true});prKeep();prRender();break;}
-    case 'chk-q':prRecSet(PR.pid,PR.date,row.dataset.id,{q:+ds.q||1});prKeep();prRender();break;
-    case 'copy':prCopyTextTo(prCopyText());break;
+    case 'rt-clear':if(confirm('清除這位病人全部常規？（不會動已記的計價紀錄）')){prUpd(function(u){if(u.pts[PR.pid])u.pts[PR.pid].rt=[];});prKeep();prRender();}break;
+    case 'chk-ok':{var d1=prDateOf(a),r1=prRecOf(prU(),PR.pid,d1)[row.dataset.id]||{};prRecSet(PR.pid,d1,row.dataset.id,r1.a?null:{a:true});prKeep();prRender();break;}
+    case 'chk-no':{var d2=prDateOf(a),r2=prRecOf(prU(),PR.pid,d2)[row.dataset.id]||{};prRecSet(PR.pid,d2,row.dataset.id,r2.m?null:{m:true});prKeep();prRender();break;}
+    case 'chk-q':prRecSet(PR.pid,prDateOf(a),row.dataset.id,{q:+ds.q||1});prKeep();prRender();break;
     case 'm-close':PR.m=null;prRenderModal();break;
     case 'm-k':prMRead();PR.m.k=ds.v;prRenderModal();break;
     case 'm-f':prMRead();PR.m.freq=ds.v;prRenderModal();break;
     case 'm-dow':{prMRead();var d=+ds.d,i3=PR.m.dows.indexOf(d);if(i3>=0)PR.m.dows.splice(i3,1);else PR.m.dows.push(d);prRenderModal();break;}
     case 'm-save':prMSave();break;
     case 'm-del':{var mid=PR.m.id;prUpd(function(u){var p=u.pts[PR.pid];if(p)p.rt=(p.rt||[]).filter(function(r){return r.id!==mid;});});PR.m=null;prKeep();prRender();break;}
-    case 'print':PR.screen='print';PR.pr.grp='';PR.pr.scope=PR.pid?'one':'all';prRender();break;
+    case 'print':PR.screen='print';PR.pr.grp='';PR.pr.sel=null;prRender();break;
     case 'pg':PR.pr.grp=ds.v;prKeep();prRender();break;
-    case 'ps':PR.pr.scope=ds.v;prKeep();prRender();break;
+    case 'pall':PR.pr.sel=prU().sel.slice();prKeep();prRender();break;
+    case 'pall-all':PR.pr.sel=prSnap().map(function(x){return x.k;});prKeep();prRender();break;
+    case 'pnone':PR.pr.sel=[];prKeep();prRender();break;
+    case 'ptog':{var i4=PR.pr.sel.indexOf(ds.k);if(i4>=0)PR.pr.sel.splice(i4,1);else PR.pr.sel.push(ds.k);prKeep();prRender();break;}
     case 'pgo':prPrintPreview();break;
   }
-}
-function prCopyTextTo(text){
-  var done=function(){prToast('已複製');};
-  var fb=function(){var ta=document.createElement('textarea');ta.value=text;ta.style.cssText='position:fixed;left:-999px;top:0;opacity:0';document.body.appendChild(ta);ta.focus();ta.select();var ok=false;try{ok=document.execCommand('copy');}catch(e){}ta.remove();ok?done():prToast('無法自動複製');};
-  if(navigator.clipboard&&window.isSecureContext)navigator.clipboard.writeText(text).then(done,fb);else fb();
 }

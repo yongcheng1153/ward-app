@@ -172,13 +172,13 @@ function togglePrAdmin(){
 }
 function prAdminRender(){
   var b=document.getElementById('prAdminBody');if(!b)return;
-  var tabs=[['form','表單版面'],['combo','公版組合'],['st','狀態對照'],['stop','已停用項目']];
+  var tabs=[['form','表單版面'],['combo','公版組合'],['st','常用內含'],['stop','已停用項目']];
   b.innerHTML='<div class="pr-seg" style="margin-bottom:12px;flex-wrap:wrap">'+tabs.map(function(t){return '<button data-adm="'+t[0]+'" class="'+(PRA.tab===t[0]?'on':'')+'">'+t[1]+'</button>';}).join('')+'</div><div id="prAdminTab"></div>';
   b.onclick=function(e){var x=e.target.closest('[data-adm]');if(x){PRA.tab=x.dataset.adm;prAdminRender();}};
   var box=document.getElementById('prAdminTab');
   if(PRA.tab==='form')prFormEditor(box);
   else if(PRA.tab==='combo')prComboEditor(box,{get:prPubCombos,set:function(a){lsSet(PR_COMBO_KEY,JSON.stringify(a));},reset:function(){lsRemove(PR_COMBO_KEY);},pub:[],note:'這是「公版」，所有使用者共用；每個人還可以在自己的計價頁再加自己的組合。'});
-  else if(PRA.tab==='st')prStmapEditor(box);
+  else if(PRA.tab==='st')prCommonEditor(box);
   else prStopList(box);
 }
 
@@ -187,11 +187,11 @@ function prFormSave(f){lsSet(PR_FORM_KEY,JSON.stringify(f));}
 function prRefs(id){
   var r={combos:[],st:[],rt:0};
   prPubCombos().forEach(function(c){if((c.rules||[]).some(function(x){return x.item===id;}))r.combos.push(c.name);});
-  var sm=prStmap();Object.keys(sm).forEach(function(s){if((sm[s]||[]).indexOf(id)>=0)r.st.push(s);});
+  prCommon().forEach(function(c){if((c.items||[]).indexOf(id)>=0)r.st.push(c.name);});
   for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf(PR_U_PREFIX)===0){try{var u=JSON.parse(localStorage.getItem(k));Object.keys(u.pts||{}).forEach(function(p){if(((u.pts[p].rt)||[]).some(function(x){return x.id===id;}))r.rt++;});}catch(e){}}}
   return r;
 }
-function prRefText(r){var t=[];if(r.combos.length)t.push('組合：'+r.combos.join('、'));if(r.st.length)t.push('狀態：'+r.st.join('、'));if(r.rt)t.push(r.rt+' 位病人的常規');return t.join('；');}
+function prRefText(r){var t=[];if(r.combos.length)t.push('組合：'+r.combos.join('、'));if(r.st.length)t.push('常用：'+r.st.join('、'));if(r.rt)t.push(r.rt+' 位病人的常規');return t.join('；');}
 function prFormEditor(box){
   function F(){return prClone(prForm());}
   function render(){
@@ -256,21 +256,28 @@ function prFormEditor(box){
   render();
 }
 
-/* —— 狀態對照 —— */
-function prStmapEditor(box){
+/* —— 常用內含（病人頁「常用」按鈕與其內含項目；可自行新增、改名、調整項目） —— */
+function prCommonSave(a){lsSet(PR_COMMON_KEY,JSON.stringify(a));}
+function prCommonEditor(box){
   function render(){
-    var sm=prStmap(),h='<div class="pr-hint">病人有這個狀態時，夜班核對頁會提示「通常會上處置」的項目，一鍵列入常規。這裡預設的只是範例，請改成貴單位實際的。</div>';
-    PR_STATUSES.forEach(function(s){
-      h+='<div class="pr-asec"><div class="pr-ash">'+prE(s)+'</div><div class="pr-chips2">'+(sm[s]||[]).map(function(id,i){return '<span class="pr-tag">'+prE(prItemName(id))+'<button data-s="'+prE(s)+'" data-i="'+i+'" data-a="del">✕</button></span>';}).join('')+'<button class="pr-add" style="min-height:32px" data-s="'+prE(s)+'" data-a="add">＋加項目</button></div></div>';
+    var a=prCommon(),h='<div class="pr-hint">病人頁最上面的「常用」按鈕，點一下就把「內含項目」列入那位病人的常規（預設是上處置 ✓，之後可再改成每日數量或頻率）。依醫院政策隨時可調整：新增常用、改名稱、增減項目、拖曳排序。這裡預設的內容只是範例。</div><div class="pr-alist" data-list="common">';
+    a.forEach(function(c,ci){
+      h+='<div class="pr-ce nq-sr"><div class="pr-ceh"><span class="nq-dh">⋮⋮</span><input class="pr-pi" style="flex:1" data-f="cname" data-c="'+ci+'" value="'+prE(c.name)+'" placeholder="常用名稱，例如：氧氣"><button class="pr-x" data-a="delc" data-c="'+ci+'">✕</button></div>'
+        +'<div class="pr-cebody"><div class="pr-chips2">'+(c.items||[]).map(function(id,i){return '<span class="pr-tag">'+prE(prItemName(id))+'<button data-a="deli" data-c="'+ci+'" data-i="'+i+'">✕</button></span>';}).join('')+'<button class="pr-add" style="min-height:32px" data-a="addi" data-c="'+ci+'">＋加項目</button></div></div></div>';
     });
-    h+='<button class="pr-link" data-a="reset">還原成程式預設</button>';box.innerHTML=h;
+    h+='</div><button class="pr-add" data-a="addc">＋新增常用</button><button class="pr-link" data-a="reset">還原成程式預設</button>';
+    box.innerHTML=h;
   }
   box.onclick=function(e){
-    var b=e.target.closest('[data-a]');if(!b)return;var d=b.dataset,sm=prStmap();
-    if(d.a==='del'){sm[d.s].splice(+d.i,1);lsSet(PR_STMAP_KEY,JSON.stringify(sm));render();}
-    else if(d.a==='add')prPick(function(id){var m=prStmap();m[d.s]=m[d.s]||[];if(m[d.s].indexOf(id)<0)m[d.s].push(id);lsSet(PR_STMAP_KEY,JSON.stringify(m));render();},'「'+d.s+'」通常會上處置的項目');
-    else if(d.a==='reset'){if(confirm('還原成程式預設？')){lsRemove(PR_STMAP_KEY);render();}}
+    var b=e.target.closest('[data-a]');if(!b)return;var d=b.dataset,a=prCommon(),ci=+d.c;
+    if(d.a==='addc'){a.push({id:prNewId('cm',a),name:'新常用',items:[]});prCommonSave(a);render();}
+    else if(d.a==='delc'){if(confirm('刪除「'+a[ci].name+'」？（已經列入病人常規的項目不受影響）')){a.splice(ci,1);prCommonSave(a);render();}}
+    else if(d.a==='deli'){a[ci].items.splice(+d.i,1);prCommonSave(a);render();}
+    else if(d.a==='addi')prPick(function(id){var m=prCommon();m[ci].items=m[ci].items||[];if(m[ci].items.indexOf(id)<0)m[ci].items.push(id);prCommonSave(m);render();},'加入「'+a[ci].name+'」的項目');
+    else if(d.a==='reset'){if(confirm('還原成程式預設？')){lsRemove(PR_COMMON_KEY);render();}}
   };
+  box.oninput=function(e){var t=e.target;if(t.dataset&&t.dataset.f==='cname'){var a=prCommon();a[+t.dataset.c].name=t.value;prCommonSave(a);}};
+  nqDrag(box,function(list,from,pos){var a=prCommon(),m=a.splice(from,1)[0];a.splice(pos,0,m);prCommonSave(a);render();});
   render();
 }
 
