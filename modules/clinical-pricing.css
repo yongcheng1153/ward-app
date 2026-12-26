@@ -157,3 +157,5 @@
 
 .pr-cal{flex:0 0 auto;width:36px;height:36px;border:1.5px solid #bae6fd;background:#f0f9ff;border-radius:10px;font-size:18px;line-height:1;padding:0;display:inline-flex;align-items:center;justify-content:center;margin-right:4px}
 span.pr-cal{border:none;background:none;margin:0}
+
+.pr-cal.on{background:#0e7490;border-color:#0e7490}

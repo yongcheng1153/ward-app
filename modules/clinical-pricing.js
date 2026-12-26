@@ -377,9 +377,10 @@ function prSecDays(u){
 function prRow(it,u){
   var r=prRecOf(u,PR.pid,PR.date)[it.id]||{},dis=it.stop;
   var mark=r.a?'✓':(r.m?'✗':(r.q||0));
-  return '<div class="pr-it'+(dis?' stop':'')+'" data-id="'+prE(it.id)+'"><button class="pr-star'+(u.pins.indexOf(it.id)>=0?' on':'')+'" data-act="pin" aria-label="釘選">★</button>'
+  var isRt=prRt(u,PR.pid).some(function(x){return x.id===it.id;});
+  return '<div class="pr-it'+(dis?' stop':'')+'" data-id="'+prE(it.id)+'" data-act="rt-edit" style="cursor:pointer"><button class="pr-star'+(u.pins.indexOf(it.id)>=0?' on':'')+'" data-act="pin" aria-label="釘選">★</button>'
     +'<div class="pr-nm">'+prE(it.name)+(dis?'（停用）':'')+'<span class="pr-cd">'+prE(it.code)+'</span></div>'
-    +(dis?'':'<button class="pr-cal" data-act="rt" aria-label="設為常規（排日期）">📅</button><button class="pr-ck'+(r.a?' on':'')+(r.m?' bad':'')+'" data-act="auto" aria-label="上處置">✓</button>'
+    +(dis?'':'<button class="pr-cal'+(isRt?' on':'')+'" data-act="rt" aria-label="納入常規">📅</button><button class="pr-ck'+(r.a?' on':'')+(r.m?' bad':'')+'" data-act="auto" aria-label="上處置">✓</button>'
       +'<button class="pr-qb" data-act="m">−</button><span class="pr-qn'+((r.q||r.a||r.m)?'':' z')+(r.m?' bad':'')+'">'+mark+'</span><button class="pr-qb" data-act="p">＋</button>')
     +'</div>';
 }
@@ -561,11 +562,15 @@ function prPagePlan(start){   // 週一～四一組（2張：一/二、三/四�
 function prPagePlanText(){var pg=prPagePlan(PR.date);return '每位病人 '+pg.length+' 張：'+pg.map(function(p,i){return (i?'背面 ':'正面 ')+p.map(prMD2).join('、');}).join('；');}
 function prWeekStart(date,grp){var dow=prDow(date),mon=prAdd(date,-((dow+6)%7));return grp==='wk1'?mon:prAdd(mon,4);}
 function prTally(n){n=Math.round(+n)||0;return n<=0?'':(n<=5?['一','丅','下','止','正'][n-1]:String(n));}   // ≤5 用正字筆畫，>5 用數字
-function prTicks(u,pid,date){
-  var m={},rc=prRecOf(u,pid,date);
-  prSchedList(u,pid,date).forEach(function(r){m[r.id]=(r.k==='qty'?prTally(r.q):'✓');});
-  Object.keys(rc).forEach(function(id){var x=rc[id]||{};   // 實際記錄優先：已確認／改過的數量、額外計價、沒上改記的數量
-    if(x.q>0)m[id]=prTally(x.q);else if(x.a&&!m[id])m[id]='✓';});
+function prTicks(u,pid,date){   // 常規的類型為準：上處置→✓（有「沒上」改記數量才印數量）；每日記數量→實際數量（沒動過就印預設）；常規以外的額外計價→實際數量
+  var m={},sk={},rc=prRecOf(u,pid,date);
+  prSchedList(u,pid,date).forEach(function(r){
+    var x=rc[r.id]||{};sk[r.id]=1;
+    if(r.k==='qty')m[r.id]=prTally(x.q>0?x.q:r.q);
+    else m[r.id]=(x.m&&x.q>0)?prTally(x.q):'✓';
+  });
+  Object.keys(rc).forEach(function(id){if(sk[id])return;var x=rc[id]||{};
+    if(x.q>0)m[id]=prTally(x.q);else if(x.a)m[id]='✓';});
   return m;}
 function prSheetHtml(u,pid,d1,d2){
   var s=prSnapOf(pid)||{bed:pid};
@@ -622,7 +627,12 @@ function prOnClick(e){
     case 'gtoggle':{var g=ds.g;PR.open[g]=(g==='fav'||g==='prep')?(PR.open[g]===false):!PR.open[g];prPopRes();break;}
     case 'p':case 'm':case 'auto':case 'pin':
       if(row&&prRowClick(act,row.dataset.id,prDateOf(a))!==false)prAfterRow();break;
-    case 'rt':if(row)prOpenRt(row.dataset.id);break;
+    case 'rt':if(row){   // 📅：直接納入／取消常規（不跳編輯；要改頻率、日期請點整列）
+      var rid=row.dataset.id,uu=prU(),ex=prRt(uu,PR.pid).filter(function(r){return r.id===rid;})[0],rr=prRecOf(uu,PR.pid,PR.date)[rid]||{};
+      if(ex){prUpd(function(x){var pp=x.pts[PR.pid];if(pp)pp.rt=(pp.rt||[]).filter(function(r){return r.id!==rid;});});prToast('已取消常規');}
+      else{var nr=(rr.q>0&&!rr.a)?{id:rid,k:'qty',q:rr.q,from:PR.date}:{id:rid,k:'auto',from:PR.date};
+        prUpd(function(x){var pp=x.pts[PR.pid]=x.pts[PR.pid]||{rt:[]};pp.rt=pp.rt||[];pp.rt.push(nr);});prToast('已納入常規（每天）；點整列可改頻率／日期');}
+      prAfterRow();}break;
     case 'rec-del':{prRecSet(PR.pid,prDateOf(a),row.dataset.id,null);prKeep();prRender();break;}
     case 'combo':{var c=prFindCombo(ds.id);if(c){PR.act={c:c,a:{},s:0,out:null};prPopFull();}break;}
     case 'mycombos':PR.pop=false;PR.screen='combos';prRender();break;
