@@ -64,6 +64,14 @@ function prCondRead(el,qs){
 /* ───────── 組合編輯器 ───────── */
 var PR_QTYPES=[['yn','是／否'],['choice','單選'],['multi','複選'],['num','數字']];
 function prNewId(prefix,list){var n=1;while(list.some(function(x){return x.id===prefix+n;}))n++;return prefix+n;}
+/* 重畫編輯區時保持捲動位置（避免整頁跳回最上方） */
+function prSetHtml(box,h){
+  var sp=[],n=box;while(n){if(n.scrollTop>0)sp.push([n,n.scrollTop]);n=n.parentNode;}
+  var wy=window.pageYOffset,wx=window.pageXOffset,mh=box.offsetHeight;
+  box.style.minHeight=mh+'px';box.innerHTML=h;
+  sp.forEach(function(x){x[0].scrollTop=x[1];});window.scrollTo(wx,wy);
+  requestAnimationFrame(function(){box.style.minHeight='';sp.forEach(function(x){x[0].scrollTop=x[1];});window.scrollTo(wx,wy);});
+}
 function prComboEditor(box,cfg){
   var open=null;
   function arr(){return cfg.get()||[];}
@@ -79,7 +87,7 @@ function prComboEditor(box,cfg){
     });
     h+='</div><button class="pr-add" data-a="addc">＋新增組合</button>';
     if(cfg.reset)h+='<button class="pr-link" data-a="reset">還原成程式預設</button>';
-    box.innerHTML=h;
+    prSetHtml(box,h);
   }
   function comboBody(c,ci){
     var h='<div class="pr-cebody"><div class="pr-qrow"><label>圖示 <input class="pr-pi" style="width:56px" data-f="icon" data-c="'+ci+'" value="'+prE(c.icon||'')+'"></label><label style="flex:1">名稱 <input class="pr-pi" data-f="name" data-c="'+ci+'" value="'+prE(c.name||'')+'"></label></div>';
@@ -218,7 +226,7 @@ function prFormEditor(box){
       h+='</div>';
     });
     h+='</div><button class="pr-add" data-fa="gadd">＋新增分組（加在這一欄最後）</button><button class="pr-add" data-fa="gblankadd">＋新增空白列（拖曳到想要的位置）</button><button class="pr-link" data-fa="reset">還原成程式預設版面</button>';
-    box.innerHTML=h;
+    prSetHtml(box,h);
   }
   function stamp(){var f=prForm();return f;}
   box.onclick=function(e){
@@ -270,7 +278,7 @@ function prCommonEditor(box){
         +'<div class="pr-cebody"><div class="pr-chips2">'+(c.items||[]).map(function(id,i){return '<span class="pr-tag">'+prE(prItemName(id))+'<button data-a="deli" data-c="'+ci+'" data-i="'+i+'">✕</button></span>';}).join('')+'<button class="pr-add" style="min-height:32px" data-a="addi" data-c="'+ci+'">＋加項目</button></div></div></div>';
     });
     h+='</div><button class="pr-add" data-a="addc">＋新增常用</button><button class="pr-link" data-a="reset">還原成程式預設</button>';
-    box.innerHTML=h;
+    prSetHtml(box,h);
   }
   box.onclick=function(e){
     var b=e.target.closest('[data-a]');if(!b)return;var d=b.dataset,a=prCommon(),ci=+d.c;
@@ -291,6 +299,6 @@ function prStopList(box){
   var h='<div class="pr-hint">已停用的項目：在紙本版面上仍留在原位並標「停用」（行政人員靠位置辨認），計價時不能再選。這裡列出它們還被哪些地方使用，方便你清理。</div>';
   if(!items.length)h+='<div class="pr-empty">目前沒有停用的項目。</div>';
   items.forEach(function(i){var rf=prRefText(prRefs(i.id));h+='<div class="pr-stopi"><div><b>'+prE(i.name)+'</b><small>'+prE(i.code)+'　第'+i.col+'欄・'+prE(i.gname)+'</small>'+(rf?'<small style="color:#b45309">仍被使用：'+prE(rf)+'</small>':'<small style="color:#16a34a">沒有地方在用</small>')+'</div><button class="pr-btn" style="height:34px" data-id="'+prE(i.id)+'">恢復啟用</button></div>';});
-  box.innerHTML=h;
+  prSetHtml(box,h);
   box.onclick=function(e){var b=e.target.closest('[data-id]');if(!b)return;var f=prClone(prForm());f.cols.forEach(function(c){c.groups.forEach(function(g){g.items.forEach(function(it){if(it.id===b.dataset.id)delete it.stop;});});});prFormSave(f);prStopList(box);};
 }
