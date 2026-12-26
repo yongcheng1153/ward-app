@@ -12,11 +12,11 @@ var PR_PRINT_DEF={
   titleSz:20, titleX:107, titleY:18.2,
   lblSz:11, lblX:172.5, lblY:8.7,
   stkX:171.7, stkY:12.1, stkW:31, stkH:10.4, stkSz:7.8,
-  bedX:29, bedY:12, bedSz:24, dtX:29, dtY:19.5, dtSz:12,
+  leadSz:9, ykX:11, ykY:28, bedX:29, bedY:12, bedSz:24, dtX:29, dtY:19.5, dtSz:12,
   thSz:8, qtySz:10, codeSz:7, nameSz:9, groupSz:9.2, groupW:76, dateSz:6.2,
   footSz:8, footLX:17.3, footLY:290.2, footRX:133.5,
   dateMode:'under', // under＝日期印在床號下方（框外）　hdr＝印在第一欄表頭兩個數量格　lead＝印在第一欄上方空白方塊
-  leadText:false,   // 第一欄上方方塊是否印原本的約束文字（預設空白）
+  leadText:true,    // 第一欄上方方塊是否印原本的約束文字
   fit:true
 };
 function prPrintCss(P){
@@ -36,13 +36,18 @@ function prPrintCss(P){
    +'.prs col.q{width:'+P.qtyW+'mm}.prs col.c{width:'+P.codeW+'mm}'
    +'.prs th{font-size:'+P.thSz+'pt;text-align:center;letter-spacing:.3mm}'
    +'.prs td.q{text-align:center;font-size:'+P.qtySz+'pt;font-weight:700;padding:0}'
-   +'.prs td.c{font-size:'+P.codeSz+'pt}'
-   +'.prs td.n{font-size:'+P.nameSz+'pt}'
+   +'.prs td.c{font-size:'+P.codeSz+'pt;text-align:left!important}'
+   +'.prs td.n{font-size:'+P.nameSz+'pt;text-align:left!important}.prs td.n .fit,.prs td.c .fit{text-align:left;margin-left:0}'
    +'.prs td.stp{text-align:center;font-size:'+(P.nameSz)+'pt}'
    +'.prs tr.gr td{padding:0}'
    +'.prs .gt{width:'+P.groupW+'%;margin:0 auto;text-align:justify;text-align-last:justify;font-size:'+P.groupSz+'pt;white-space:nowrap;letter-spacing:0}'
    +'.prs th.dt{font-size:'+P.dateSz+'pt;padding:0;text-align:left;font-weight:700}'
-   +'.prs td.lead{padding:1mm 2mm;font-family:'+P.fontTitle+';font-size:9pt;vertical-align:top}'
+   +'.prs td.lead{position:relative;padding:0;font-family:'+P.fontTitle+';font-size:'+P.leadSz+'pt;font-weight:700}'
+   +'.prs .ld1{position:absolute;left:1.5mm;top:'+(P.rowH*0.55)+'mm;white-space:nowrap}'
+   +'.prs .ld2{position:absolute;left:'+(P.colW*0.46)+'mm;top:'+(P.rowH*0.2)+'mm;line-height:1.5;white-space:nowrap}'
+   +'.prs .bx{display:inline-block;width:3.4mm;height:3.4mm;border:0.3mm solid #000;vertical-align:-0.6mm;margin:0 .6mm}'
+   +'.prs .ul{display:inline-block;width:'+(P.colW*0.34)+'mm;border-bottom:0.3mm solid #000;height:0;vertical-align:baseline}'
+   +'.prs-yk{font-weight:700;font-family:'+P.fontTitle+';font-size:'+P.leadSz+'pt;left:'+P.ykX+'mm;top:'+P.ykY+'mm}'
    +'.prs .fit{display:inline-block;transform-origin:left center}'
    +'.prs-fl{position:absolute;left:'+P.footLX+'mm;top:'+P.footLY+'mm;font-size:'+P.footSz+'pt;transform:translateY(-50%);white-space:nowrap}'
    +'.prs-fr{position:absolute;left:'+P.footRX+'mm;top:'+P.footLY+'mm;font-size:'+P.footSz+'pt;transform:translateY(-50%);white-space:nowrap}'
@@ -67,13 +72,13 @@ function prSheetRender(o){
   var h='<div class="prs">'
    +'<div class="a prs-hosp">衛生福利部臺南醫院</div><div class="a prs-title">內科病房治療費用及衛材使用紀錄單</div>'
    +'<div class="a prs-lbl">床號：</div><div class="prs-stk">病患名條貼紙黏貼處</div>'
-   +'<div class="a prs-bed">'+prE2(o.bed)+'</div>'
+   +'<div class="a prs-yk">約束→</div>'+'<div class="a prs-bed">'+prE2(o.bed)+'</div>'
    +(P.dateMode==='under'?'<div class="a prs-dt">'+prE2(o.d1||'')+(o.d2?'　'+prE2(o.d2):'')+'</div>':'');
   cols.forEach(function(rows,ci){
     var n=prRowCount(rows);for(;n<N;n++)rows.push({t:'blank'});
     h+='<div class="prs-col" style="left:'+(P.tblLeft+ci*P.colW)+'mm"><table style="border:'+P.outerW+'mm solid #000"><colgroup><col class="q"><col class="q"><col class="c"><col></colgroup>';
     rows.forEach(function(r){
-      if(r.t==='lead'){h+='<tr style="height:'+(r.n*P.rowH)+'mm"><td colspan="4" class="lead">'+((P.leadText&&ci===0)?'※約束：□是　解約日期：':'')+(P.dateMode==='lead'&&ci===0?'<span class="fit" style="font-size:'+(P.dateSz+3)+'pt;font-weight:700;font-family:'+P.fontBody+'">'+prE2(o.d1||'')+(o.d2?'　　'+prE2(o.d2):'')+'</span>':'')+'</td></tr>';}
+      if(r.t==='lead'){h+='<tr style="height:'+(r.n*P.rowH)+'mm"><td colspan="4" class="lead">'+((P.leadText&&ci===0)?'<div class="ld1">※約束：<span class="bx"></span>是</div><div class="ld2">解約：<br>日期：<span class="ul"></span></div>':'')+'</td></tr>';}
       else if(r.t==='hdr'){
         if(ci===0&&P.dateMode==='hdr')h+='<tr class="hd"><th class="dt"><span class="fit">'+prE2(o.d1||'')+'</span></th><th class="dt"><span class="fit">'+prE2(o.d2||'')+'</span></th>';
         else h+='<tr class="hd"><th colspan="2">數量</th>';

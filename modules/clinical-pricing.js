@@ -113,10 +113,10 @@ function prRunCombo(c,a){
   var out=[],seen={},ix=prIdx().by;
   (c.rules||[]).forEach(function(r){
     if(!r.item||!prCond(r['if'],a))return;
-    var q=typeof r.qty==='string'&&r.qty.charAt(0)==='@'?(+a[r.qty.slice(1)]||0):(+r.qty||0);
+    var au=r.qty==='auto',q=au?1:(typeof r.qty==='string'&&r.qty.charAt(0)==='@'?(+a[r.qty.slice(1)]||0):(+r.qty||0));   // qty:'auto' ＝ 上常規（打勾，不填數量）
     if(q<=0)return;
-    if(seen[r.item]){seen[r.item].qty+=q;return;}
-    var o={id:r.item,qty:q,gone:!ix[r.item]};seen[r.item]=o;out.push(o);
+    if(seen[r.item]){if(au)seen[r.item].auto=true;else seen[r.item].qty+=q;return;}
+    var o={id:r.item,qty:q,auto:au,gone:!ix[r.item]};seen[r.item]=o;out.push(o);
   });
   return out;
 }
@@ -161,7 +161,7 @@ function prUpdateList(silentFirst){
 }
 
 /* ───────── 畫面狀態 ───────── */
-var PR={root:null,screen:'list',pid:null,date:prToday(),open:{},q:'',act:null,m:null,pop:false,sel:null,toastTimer:null,pr:{grp:'',sel:null}};
+var PR={root:null,screen:'list',pid:null,date:prToday(),open:{},q:'',act:null,m:null,pop:false,sel:null,toastTimer:null,pr:{grp:'',sel:null},shut:{}};
 
 CLINICAL_VIEWS.billing=function(box){box.innerHTML='';prOpen();};
 function prOpen(){
@@ -184,7 +184,7 @@ function prClose(){
 function prToast(m){var t=document.getElementById('prToast');if(!t)return;t.textContent=m;t.classList.add('show');clearTimeout(PR.toastTimer);PR.toastTimer=setTimeout(function(){t.classList.remove('show');},1700);}
 function prHead(title,sub,back,right){
   document.getElementById('prHeader').innerHTML=
-    '<button class="pr-ib" data-act="'+(back||'close')+'" aria-label="'+(back?'上一步':'關閉')+'">'+(back?'‹':'✕')+'</button>'
+    '<button class="pr-ib pr-bk" data-act="'+(back||'close')+'" aria-label="返回">‹ 返回</button>'
     +'<div class="pr-title"><b>'+prE(title)+'</b>'+(sub?'<small>'+prE(sub)+'</small>':'')+'</div>'
     +(back?'<button class="pr-ib" data-act="close" aria-label="關閉">✕</button>':'<span class="pr-ib"></span>');
 }
@@ -198,6 +198,15 @@ function prRender(){
   else if(s==='combos')prRCombos();else if(s==='print')prRPrintOpt();
   if(PR._keepScroll){document.getElementById('prBody').scrollTop=y;PR._keepScroll=false;}
   prRenderModal();prPopFull();
+}
+function prNqShow(){
+  var old=document.getElementById('prNq');if(old)old.remove();
+  var n=PR.nq;if(!n||!PR.root)return;
+  var it=prIdx().by[n.id]||{name:''},d=document.createElement('div');d.id='prNq';d.className='pr-nq';
+  d.innerHTML='<div class="pr-nqb"><b>'+prE(it.name)+'</b><div class="pr-hint" style="margin:4px 0 10px">'+prE(prMD2(n.date))+' 這項沒上處置，改以數量計價。<br>請確認要記的數量：</div>'
+    +'<div class="pr-nqn"><button class="pr-qb" data-act="nq-m">−</button><input id="prNqV" type="number" inputmode="numeric" min="1" value="'+n.q+'"><button class="pr-qb" data-act="nq-p">＋</button></div>'
+    +'<div class="pr-row" style="margin-top:12px"><button class="pr-btn" style="flex:1;height:44px" data-act="nq-x">取消</button>'+(n.had?'<button class="pr-btn" style="flex:1;height:44px" data-act="nq-clear">清除標記</button>':'')+'<button class="pr-btn p" style="flex:1;height:44px" data-act="nq-ok">確定</button></div></div>';
+  PR.root.appendChild(d);
 }
 function prKeep(){PR._keepScroll=true;}
 
@@ -216,7 +225,7 @@ function prDateBar(){
 
 /* ───────── 1. 住院病人名單（划過去＝選取） ───────── */
 function prTile(x,sel,cls){
-  return '<div class="pr-pt'+(sel?' sel':'')+(cls?' '+cls:'')+'" data-k="'+prE(x.k)+'"><div class="r1">'+prE(x.bed)+'　'+prE(x.pid||'—')+'</div><div class="r2"><b>'+prE(x.name||'—')+'</b><span>'+prE(x.admit||'')+'</span></div></div>';
+  return '<div class="pr-pt'+(sel?' sel':'')+(cls?' '+cls:'')+'" data-k="'+prE(x.k)+'"><div class="r1">'+prE(x.bed)+'</div><div class="r4">'+prE(x.pid||'—')+'</div><div class="r2"><b>'+prE(x.name||'—')+'</b></div><div class="r5">'+prE(x.admit||'')+'</div></div>';
 }
 function prSelSet(){var m={};(PR.sel||prU().sel||[]).forEach(function(k){m[k]=1;});return m;}
 function prRList(){
@@ -309,7 +318,8 @@ function prSecCommon(u){
 }
 function prSecRoutine(u){
   var ix=prIdx(),all=prRt(u,PR.pid);
-  var h='<div class="pr-sec">這位病人的所有常規<small>點一項可編輯、改頻率或移除</small></div><div class="pr-grp">';
+  var shut=!!PR.shut.rt;
+  var h='<div class="pr-sec pr-acc" data-act="acc" data-k="rt"><span class="pr-arw">'+(shut?'▸':'▾')+'</span>這位病人的所有常規<small>'+(shut?'共 '+all.length+' 項，點一下展開':'點一項可編輯、改頻率或移除')+'</small></div><div class="pr-grp"'+(shut?' style="display:none"':'')+'>';
   if(!all.length)h+='<div class="pr-hint" style="padding:12px">還沒有常規。點上面的「常用」，或按右下角 ＋ 選項目再按 ⋯ 設為常規。</div>';
   all.slice().sort(function(a,b){return (ix.pos[a.id]||0)-(ix.pos[b.id]||0);}).forEach(function(r){
     var it=ix.by[r.id];
@@ -319,18 +329,19 @@ function prSecRoutine(u){
   return h;
 }
 function prSecDays(u){
-  var ix=prIdx(),h='<div class="pr-sec">當日要核對的項目<small>前後各 2 天，共 5 天</small></div>';
+  var ix=prIdx(),h='<div class="pr-sec">當日要核對的項目<small>前後各 2 天，共 5 天；點日期可收合</small></div>';
   for(var o=-2;o<=2;o++){
     var d=prAdd(PR.date,o),sc=prSchedList(u,PR.pid,d).sort(function(a,b){return (ix.pos[a.id]||0)-(ix.pos[b.id]||0);}),rec=prRecOf(u,PR.pid,d);
     var sk={};sc.forEach(function(r){sk[r.id]=1;});
     var extra=Object.keys(rec).filter(function(i){return !sk[i]&&ix.by[i];}).sort(function(a,b){return ix.pos[a]-ix.pos[b];});
     var done=sc.filter(function(r){var x=rec[r.id]||{};return x.a||x.m||x.q>0;}).length;
-    h+='<div class="pr-day'+(o===0?' cur':'')+'" data-date="'+d+'"><div class="pr-dayh"><b>'+prE(prMDW(d))+(o===0?'　當天':'')+'</b><small>'+(sc.length?'已核對 '+done+'/'+sc.length:'無常規')+'</small></div>';
+    h+='<div class="pr-day'+(o===0?' cur':'')+'" data-date="'+d+'"><div class="pr-dayh pr-acc" data-act="acc" data-k="d'+d+'"><b><span class="pr-arw">'+(PR.shut['d'+d]?'▸':'▾')+'</span>'+prE(prMDW(d))+(o===0?'　當天':'')+'</b><small>'+(sc.length?'已核對 '+done+'/'+sc.length:'無常規')+'</small></div>';
+    h+='<div class="pr-daybody"'+(PR.shut['d'+d]?' style="display:none"':'')+'>';
     sc.forEach(function(r){
       var it=ix.by[r.id],x=rec[r.id]||{};
       if(!it){h+='<div class="pr-it"><div class="pr-nm" style="color:#dc2626">（項目已被刪除）</div></div>';return;}
       h+='<div class="pr-it" data-id="'+prE(r.id)+'"><div class="pr-nm">'+prE(it.name)+(it.stop?'<b class="pr-warn">已停用</b>':'')+'<span class="pr-cd">'+prE(it.code)+'　'+(r.k==='qty'?'每日 ×'+r.q:'上處置')+'</span></div>';
-      if(r.k==='auto')h+='<button class="pr-vb'+(x.a?' ok':'')+'" data-act="chk-ok">✓ 有上</button><button class="pr-vb'+(x.m?' bad':'')+'" data-act="chk-no">✗ 沒上</button>';
+      if(r.k==='auto')h+='<button class="pr-vb'+(x.m?' bad':'')+'" data-act="chk-no">✗ 沒上'+(x.m&&x.q>0?'　改記 ×'+x.q:'')+'</button>';
       else if(x.q>0)h+='<button class="pr-qb" data-act="m">−</button><span class="pr-qn">'+x.q+'</span><button class="pr-qb" data-act="p">＋</button>';
       else h+='<button class="pr-vb" data-act="chk-q" data-q="'+r.q+'">確認 ×'+r.q+'</button>';
       h+='</div>';
@@ -340,11 +351,11 @@ function prSecDays(u){
       extra.forEach(function(id){
         var it=ix.by[id],x=rec[id];
         h+='<div class="pr-it" data-id="'+prE(id)+'"><div class="pr-nm">'+prE(it.name)+'<span class="pr-cd">'+prE(it.code)+'</span></div>'
-          +(x.a?'<span class="pr-qn" style="color:#16a34a">✓</span>':(x.m?'<span class="pr-qn bad">✗</span>':'<button class="pr-qb" data-act="m">−</button><span class="pr-qn">'+x.q+'</span><button class="pr-qb" data-act="p">＋</button>'))
+          +(x.a?'<span class="pr-qn" style="color:#16a34a">✓</span>':(x.m?'<span class="pr-qn bad">✗'+(x.q>0?'×'+x.q:'')+'</span>':'<button class="pr-qb" data-act="m">−</button><span class="pr-qn">'+x.q+'</span><button class="pr-qb" data-act="p">＋</button>'))
           +'<button class="pr-more" data-act="rec-del" aria-label="移除">✕</button></div>';
       });
     }
-    h+='</div>';
+    h+='</div></div>';
   }
   return h;
 }
@@ -377,12 +388,21 @@ function prBillRes(u){
   }
   h+='</div>';
   var rec=prRecOf(u,PR.pid,PR.date);
-  ix.groups.forEach(function(gg){
+  // 準計價名單：這天已選擇、準備計價的項目（有數量、已上處置或標了沒上）
+  var prep=Object.keys(rec).filter(function(i){var r=rec[i];return ix.by[i]&&r&&(r.q>0||r.a||r.m);}).sort(function(a,b){return (ix.pos[a]||0)-(ix.pos[b]||0);}),opP=PR.open.prep!==false;
+  h+='<div class="pr-grp"><div class="pr-gh" data-act="gtoggle" data-g="prep">'+(opP?'▾':'▸')+' 📝 準計價名單<small>這天已選擇、準備計價的項目</small><span class="pr-cnt'+(prep.length?'':' z')+'">'+prep.length+'</span></div>';
+  if(opP)h+=prep.length?prep.map(function(i){return prRow(ix.by[i],u);}).join(''):'<div class="pr-hint" style="padding:10px 12px">還沒有。從上面的組合、或下方「總清單」選項目，會列在這裡。</div>';
+  h+='</div>';
+  // 總清單：依紙本分類的全部項目（預設收合）
+  var opA=!!PR.open.all,tot=0;ix.groups.forEach(function(gg){tot+=gg.g.items.length;});
+  h+='<div class="pr-grp"><div class="pr-gh" data-act="gtoggle" data-g="all">'+(opA?'▾':'▸')+' 📚 總清單<small>依紙本分類，共 '+tot+' 項</small></div>';
+  if(opA)ix.groups.forEach(function(gg){
     var g=gg.g,c=g.items.filter(function(it){var r=rec[it.id];return r&&(r.q||r.a||r.m);}).length,o=!!PR.open[g.id];
-    h+='<div class="pr-grp"><div class="pr-gh" data-act="gtoggle" data-g="'+prE(g.id)+'">'+(o?'▾':'▸')+' '+prE(g.name)+'<small>第'+gg.col+'欄</small><span class="pr-cnt'+(c?'':' z')+'">'+(c||g.items.length)+'</span></div>';
+    h+='<div class="pr-sub"><div class="pr-gh" data-act="gtoggle" data-g="'+prE(g.id)+'">'+(o?'▾':'▸')+' '+prE(g.name)+'<small>第'+gg.col+'欄</small><span class="pr-cnt'+(c?'':' z')+'">'+(c||g.items.length)+'</span></div>';
     if(o)h+=g.items.map(function(it){return prRow(ix.by[it.id],u);}).join('');
     h+='</div>';
   });
+  h+='</div>';
   return h;
 }
 function prPopRes(){var r=document.getElementById('prRes');if(r&&PR.pop&&!PR.act)r.innerHTML=prBillRes(prU());}
@@ -410,7 +430,7 @@ function prFindCombo(id){return prPubCombos().concat(prU().combos).filter(functi
 function prWizard(u){
   var A=PR.act,c=A.c,qs=prVisQs(c,A.a);
   if(!c.qs||!c.qs.length||A.s>=qs.length){
-    if(!A.out)A.out=prRunCombo(c,A.a).map(function(o){return {id:o.id,qty:o.qty,auto:false,gone:o.gone};});
+    if(!A.out)A.out=prRunCombo(c,A.a).map(function(o){return {id:o.id,qty:o.qty,auto:!!o.auto,gone:o.gone};});
     var h='<div class="pr-card2"><div class="pr-ql">'+prE(c.icon||'')+' '+prE(c.name)+'　建議計價</div>';
     if(!A.out.length)h+='<div class="pr-hint">這組答案沒有帶出任何項目。</div>';
     A.out.forEach(function(o,i){
@@ -418,7 +438,7 @@ function prWizard(u){
       if(!it){h+='<div class="pr-sug gone"><div class="pr-nm">（項目已被刪除）</div></div>';return;}
       h+='<div class="pr-sug"><div class="pr-nm">'+prE(it.name)+(it.stop?'（已停用）':'')+'<span class="pr-cd">'+prE(it.code)+'　第'+it.col+'欄・'+prE(it.gname)+'</span></div>'
         +(it.stop?'':'<button class="pr-ck'+(o.auto?' on':'')+'" data-act="sug-auto" data-i="'+i+'" aria-label="上處置">✓</button>')
-        +'<input type="number" inputmode="numeric" class="pr-sugq" data-i="'+i+'" value="'+o.qty+'" min="0"></div>';
+        +'<input type="number" inputmode="numeric" class="pr-sugq" data-i="'+i+'" value="'+o.qty+'" min="0"'+(o.auto?' style="visibility:hidden"':'')+'></div>';
     });
     h+='<div class="pr-row" style="margin-top:14px"><button class="pr-btn" data-act="wz-back">‹ 上一步</button><button class="pr-btn p" style="flex:1" data-act="wz-ok">加入本日計價</button></div></div>';
     return h;
@@ -517,8 +537,9 @@ function prRPrintOpt(){
     +'<div class="pr-row" style="margin-bottom:8px"><button class="pr-btn" style="flex:1;height:40px" data-act="pall">全選（我的病人）</button><button class="pr-btn" style="flex:1;height:40px" data-act="pall-all">全選（全部住院）</button><button class="pr-btn" style="flex:1;height:40px" data-act="pnone">全不選</button></div>'
     +'<div class="pr-pgrid" id="prPG">'+snap.map(function(x){return prTile(x,!!on[x.k],(sm[x.k]?'':'dim')).replace('<div class="pr-pt','<div data-act="ptog" data-k="'+prE(x.k)+'" class="pr-pt')+'';}).join('')+'</div>'
     +'<div class="pr-hint" style="margin-top:6px">淡色的是你沒有選取的病人，也可以點選來印。</div>'
-    +'<div style="margin-top:12px"><button class="pr-btn p" style="width:100%;height:52px" data-act="pgo">產生預覽</button></div>';
+    ;
   prBody(h);
+  prFoot('<button class="pr-btn p" style="flex:1;height:48px" data-act="pgo">產生預覽</button>');
 }
 function prPagePlan(start){   // 週一～四一組（2張：一/二、三/四）、週五～日一組（2張：五/六、日）；起始日之前的日期不印，空的面跳過
   var dow=prDow(start),mon=prAdd(start,-((dow+6)%7)),g1=dow>=1&&dow<=4,b=g1?mon:prAdd(mon,4);
@@ -527,7 +548,13 @@ function prPagePlan(start){   // 週一～四一組（2張：一/二、三/四�
   return pages;}
 function prPagePlanText(){var pg=prPagePlan(PR.date);return '每位病人 '+pg.length+' 張：'+pg.map(function(p,i){return (i?'背面 ':'正面 ')+p.map(prMD2).join('、');}).join('；');}
 function prWeekStart(date,grp){var dow=prDow(date),mon=prAdd(date,-((dow+6)%7));return grp==='wk1'?mon:prAdd(mon,4);}
-function prTicks(u,pid,date){var m={};prSchedList(u,pid,date).forEach(function(r){m[r.id]=(r.k==='qty'?r.q:'✓');});return m;}
+function prTally(n){n=Math.round(+n)||0;return n<=0?'':(n<=5?['一','丅','下','止','正'][n-1]:String(n));}   // ≤5 用正字筆畫，>5 用數字
+function prTicks(u,pid,date){
+  var m={},rc=prRecOf(u,pid,date);
+  prSchedList(u,pid,date).forEach(function(r){m[r.id]=(r.k==='qty'?prTally(r.q):'✓');});
+  Object.keys(rc).forEach(function(id){var x=rc[id]||{};   // 實際記錄優先：已確認／改過的數量、額外計價、沒上改記的數量
+    if(x.q>0)m[id]=prTally(x.q);else if(x.a&&!m[id])m[id]='✓';});
+  return m;}
 function prSheetHtml(u,pid,d1,d2){
   var s=prSnapOf(pid)||{bed:pid};
   return prSheetRender({form:prForm(),bed:s.bed,d1:prMD2(d1),d2:d2?prMD2(d2):'',t1:prTicks(u,pid,d1),t2:d2?prTicks(u,pid,d2):{},P:prPrintParams()});
@@ -565,6 +592,7 @@ function prOnClick(e){
   var ds=a.dataset,act=ds.act,row=a.closest('[data-id]');
   switch(act){
     case 'close':prClose();break;
+    case 'acc':PR.shut[ds.k]=!PR.shut[ds.k];prKeep();prRender();break;
     case 'back-list':PR.screen='list';PR.sel=null;prRender();break;
     case 'back-mine':PR.screen='mine';PR.pid=null;PR.act=null;PR.pop=false;prRender();break;
     case 'back-p':PR.screen='p';prRender();break;
@@ -579,7 +607,7 @@ function prOnClick(e){
     case 'pprev':case 'pnext':{var ml=prMineList(prU()),i=ml.indexOf(PR.pid)+(act==='pnext'?1:-1);if(ml[i]){PR.pid=ml[i];prRender();var bd=document.getElementById('prBody');if(bd)bd.scrollTop=0;}break;}
     case 'pop':PR.pop=true;PR.act=null;PR.q='';prPopFull();break;
     case 'pop-close':PR.pop=false;PR.act=null;prKeep();prRender();break;
-    case 'gtoggle':{var g=ds.g;PR.open[g]=(g==='fav')?(PR.open.fav===false):!PR.open[g];prPopRes();break;}
+    case 'gtoggle':{var g=ds.g;PR.open[g]=(g==='fav'||g==='prep')?(PR.open[g]===false):!PR.open[g];prPopRes();break;}
     case 'p':case 'm':case 'auto':case 'pin':
       if(row&&prRowClick(act,row.dataset.id,prDateOf(a))!==false)prAfterRow();break;
     case 'rt':if(row)prOpenRt(row.dataset.id);break;
@@ -593,7 +621,7 @@ function prOnClick(e){
       break;}
     case 'wz-next':{var A2=PR.act,q2=prVisQs(A2.c,A2.a)[A2.s],w=document.getElementById('prWn');if(w)A2.a[q2.id]=w.value;A2.s++;A2.out=null;prPopFull();break;}
     case 'wz-back':{if(PR.act.out){PR.act.out=null;PR.act.s=Math.max(0,prVisQs(PR.act.c,PR.act.a).length-1);if(!PR.act.c.qs.length)PR.act=null;}else if(PR.act.s>0)PR.act.s--;else PR.act=null;prPopFull();break;}
-    case 'sug-auto':{var o=PR.act.out[+ds.i];o.auto=!o.auto;a.classList.toggle('on',o.auto);break;}
+    case 'sug-auto':{var o=PR.act.out[+ds.i];o.auto=!o.auto;a.classList.toggle('on',o.auto);var sq=a.parentNode.querySelector('.pr-sugq');if(sq)sq.style.visibility=o.auto?'hidden':'';break;}
     case 'wz-ok':prWzOk();break;
     case 'cm':{
       var cm=prCommon().filter(function(x){return x.id===ds.id;})[0];if(!cm)break;
@@ -606,7 +634,12 @@ function prOnClick(e){
     case 'rt-edit':prOpenRt(ds.id);break;
     case 'rt-clear':if(confirm('清除這位病人全部常規？（不會動已記的計價紀錄）')){prUpd(function(u){if(u.pts[PR.pid])u.pts[PR.pid].rt=[];});prKeep();prRender();}break;
     case 'chk-ok':{var d1=prDateOf(a),r1=prRecOf(prU(),PR.pid,d1)[row.dataset.id]||{};prRecSet(PR.pid,d1,row.dataset.id,r1.a?null:{a:true});prKeep();prRender();break;}
-    case 'chk-no':{var d2=prDateOf(a),r2=prRecOf(prU(),PR.pid,d2)[row.dataset.id]||{};prRecSet(PR.pid,d2,row.dataset.id,r2.m?null:{m:true});prKeep();prRender();break;}
+    case 'chk-no':{var d2=prDateOf(a),id2=row.dataset.id,r2=prRecOf(prU(),PR.pid,d2)[id2]||{};PR.nq={date:d2,id:id2,q:(r2.m&&r2.q>0)?r2.q:1,had:!!r2.m};prNqShow();break;}
+    case 'nq-p':PR.nq.q=Math.min(99,PR.nq.q+1);prNqShow();break;
+    case 'nq-m':PR.nq.q=Math.max(1,PR.nq.q-1);prNqShow();break;
+    case 'nq-ok':{var v=document.getElementById('prNqV'),qq=v?Math.round(+v.value):PR.nq.q;if(!(qq>0)){prToast('請填入數量');break;}prRecSet(PR.pid,PR.nq.date,PR.nq.id,{m:true,q:qq});PR.nq=null;prNqShow();prKeep();prRender();break;}
+    case 'nq-clear':prRecSet(PR.pid,PR.nq.date,PR.nq.id,null);PR.nq=null;prNqShow();prKeep();prRender();break;
+    case 'nq-x':PR.nq=null;prNqShow();break;
     case 'chk-q':prRecSet(PR.pid,prDateOf(a),row.dataset.id,{q:+ds.q||1});prKeep();prRender();break;
     case 'm-close':PR.m=null;prRenderModal();break;
     case 'm-k':prMRead();PR.m.k=ds.v;prRenderModal();break;

@@ -96,8 +96,8 @@ function prComboEditor(box,cfg){
     (c.rules||[]).forEach(function(r,ri){
       var nums=(c.qs||[]).filter(function(q){return q.type==='num';}),isAns=typeof r.qty==='string'&&r.qty.charAt(0)==='@';
       h+='<div class="pr-qcard"><div class="pr-qh"><button class="pr-pickbtn" data-a="pickr" data-c="'+ci+'" data-r="'+ri+'">'+(r.item?prE(prItemName(r.item)):'＋選擇項目')+'</button><button class="pr-x" data-a="delr" data-c="'+ci+'" data-r="'+ri+'">✕</button></div>'
-        +'<div class="pr-qrow" style="margin-top:6px"><label>數量 <select class="pr-cs" data-f="rmode" data-c="'+ci+'" data-r="'+ri+'"><option value="n"'+(isAns?'':' selected')+'>固定</option>'+nums.map(function(q){return '<option value="@'+prE(q.id)+'"'+(r.qty==='@'+q.id?' selected':'')+'>＝「'+prE(q.label||'數字題')+'」的答案</option>';}).join('')+'</select></label>'
-        +(isAns?'':'<input type="number" class="pr-pi" style="width:70px" data-f="rqty" data-c="'+ci+'" data-r="'+ri+'" value="'+(+r.qty||1)+'" min="1">')+'</div>'
+        +'<div class="pr-qrow" style="margin-top:6px"><label>數量 <select class="pr-cs" data-f="rmode" data-c="'+ci+'" data-r="'+ri+'"><option value="n"'+((isAns||r.qty==='auto')?'':' selected')+'>固定</option><option value="auto"'+(r.qty==='auto'?' selected':'')+'>上常規（打勾，不填數量）</option>'+nums.map(function(q){return '<option value="@'+prE(q.id)+'"'+(r.qty==='@'+q.id?' selected':'')+'>＝「'+prE(q.label||'數字題')+'」的答案</option>';}).join('')+'</select></label>'
+        +((isAns||r.qty==='auto')?'':'<input type="number" class="pr-pi" style="width:70px" data-f="rqty" data-c="'+ci+'" data-r="'+ri+'" value="'+(+r.qty||1)+'" min="1">')+'</div>'
         +prCondHtml(r['if'],c.qs||[],'r:'+ci+':'+ri,'什麼時候帶出')+'</div>';
     });
     return h+'<button class="pr-add" data-a="addr" data-c="'+ci+'">＋新增規則</button></div>';
