@@ -249,3 +249,10 @@ input:focus,select:focus{border-color:var(--primary);}
 .active-chip{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:600;background:#fef3c7;color:#92400e;}
 .pill-display{display:inline-flex;flex-wrap:wrap;gap:3px;justify-content:center;}
 .pill-tag{padding:2px 7px;border-radius:10px;font-size:11px;background:var(--primary-light);color:var(--primary);font-weight:600;}
+
+/* ===== 手機鍵盤：畫面不被擠上去（配合 core/keyboard.js） ===== */
+html.kb .ho-root,html.kb .nq-root,html.kb .pr-root,html.kb .pr-pick{top:var(--vvt,0)!important;bottom:auto!important;height:var(--vvh)!important}
+html.kb #login-screen{min-height:var(--vvh);align-items:flex-start;padding-top:12px;box-sizing:border-box}
+html.kb #login-screen .login-card{padding:20px 24px}
+html.kb #login-screen .login-icon{display:none}
+@media (max-width:520px){.login-card{width:calc(100vw - 32px);max-width:360px;padding:36px 24px}}
