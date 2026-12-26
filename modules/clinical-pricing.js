@@ -25,11 +25,24 @@ function prMDW(s){return prMD(s)+'('+PR_DN[prDow(s)]+')';}
 
 /* ───────── 公版資料（表單版面、組合、狀態對照） ───────── */
 var _prFC={raw:null,obj:null,idx:null};
+/* 舊版儲存的版面沒有「欄頂空列／無標題列／空白列」資訊：補上（項目與編號不動；存檔後帶 lay 標記） */
+function prMigrateLayout(o){
+  var d=prClone(PR_DEFAULT_FORM),c=o.cols;
+  if(c[0]&&c[0].lead==null)c[0].lead=d.cols[0].lead||0;
+  [1,2].forEach(function(i){if(c[i]&&c[i].groups[0]&&c[i].groups[0].nohead==null)c[i].groups[0].nohead=1;});
+  var all=[];c.forEach(function(x){x.groups.forEach(function(g){all.push(g);});});
+  function nid(){var n=1;while(all.some(function(g){return g.id==='k'+n;}))n++;return 'k'+n;}
+  function blank(col,at,n){var g={id:nid(),name:'',blank:n,items:[]};all.push(g);col.groups.splice(Math.min(at,col.groups.length),0,g);}
+  if(c[1])blank(c[1],1,2);
+  if(c[2]){blank(c[2],1,2);blank(c[2],c[2].groups.length,2);}
+  o.lay=2;return o;
+}
 function prForm(){
   var raw=ls(PR_FORM_KEY)||'';
   if(raw!==_prFC.raw||!_prFC.obj){
     var o=null;try{o=raw?JSON.parse(raw):null;}catch(e){}
     if(!o||!o.cols)o=prClone(PR_DEFAULT_FORM);
+    else if(!o.lay)o=prMigrateLayout(o);
     _prFC={raw:raw,obj:o,idx:null};
   }
   return _prFC.obj;
@@ -289,7 +302,7 @@ function prRMine(){
   if(!mine.length)h+='<div class="pr-empty">還沒有選取病人。<br>回上一頁，按住划過要處理的病人。</div>';
   else h+='<div class="pr-hint">點病人進入。</div><div class="pr-pgrid">'+mine.map(function(x){
     var rt=prRt(u,x.k).length,sc=prSchedList(u,x.k,PR.date),rec=prRecOf(u,x.k,PR.date),done=sc.filter(function(r){var z=rec[r.id]||{};return z.a||z.m||z.q>0;}).length;
-    return '<div class="pr-pt go" data-act="pt" data-k="'+prE(x.k)+'"><div class="r1">'+prE(x.bed)+'　'+prE(x.pid||'—')+'</div><div class="r2"><b>'+prE(x.name||'—')+'</b><span>'+prE(x.admit||'')+'</span></div>'+(sc.length?'<div class="r3'+(done===sc.length?' ok':'')+'">今日核對 '+done+'/'+sc.length+'</div>':'')+'</div>';
+    return '<div class="pr-pt go" data-act="pt" data-k="'+prE(x.k)+'"><div class="r1">'+prE(x.bed)+'</div><div class="r4">'+prE(x.pid||'—')+'</div><div class="r2"><b>'+prE(x.name||'—')+'</b></div><div class="r5">'+prE(x.admit||'')+'</div>'+(sc.length?'<div class="r3'+(done===sc.length?' ok':'')+'">今日核對 '+done+'/'+sc.length+'</div>':'')+'</div>';
   }).join('')+'</div>';
   h+='<div class="pr-linkrow"><button class="pr-link" data-act="print">🖨 列印計價單</button></div>';
   prBody(h);
@@ -323,7 +336,7 @@ function prSecRoutine(u){
   if(!all.length)h+='<div class="pr-hint" style="padding:12px">還沒有常規。點上面的「常用」，或按右下角 ＋ 選項目再按 ⋯ 設為常規。</div>';
   all.slice().sort(function(a,b){return (ix.pos[a.id]||0)-(ix.pos[b.id]||0);}).forEach(function(r){
     var it=ix.by[r.id];
-    h+='<div class="pr-it" data-act="rt-edit" data-id="'+prE(r.id)+'" style="cursor:pointer"><div class="pr-nm">'+prE(it?it.name:'（項目已刪除）')+(it&&it.stop?'<b class="pr-warn">已停用</b>':'')+'<span class="pr-cd">'+prE(it?it.code:'')+'　'+(r.k==='qty'?'每日 ×'+r.q:'上處置')+'　'+prE(prFreqText(r))+'　自 '+prMD(r.from||PR.date)+'</span></div><span class="pr-more">⋯</span></div>';
+    h+='<div class="pr-it" data-act="rt-edit" data-id="'+prE(r.id)+'" style="cursor:pointer"><div class="pr-nm">'+prE(it?it.name:'（項目已刪除）')+(it&&it.stop?'<b class="pr-warn">已停用</b>':'')+'<span class="pr-cd">'+prE(it?it.code:'')+'　'+(r.k==='qty'?'每日 ×'+r.q:'上處置')+'　'+prE(prFreqText(r))+'　自 '+prMD(r.from||PR.date)+'</span></div><span class="pr-cal" aria-hidden="true">📅</span></div>';
   });
   h+='<div style="padding:4px 12px 8px"><button class="pr-link" style="margin:0;color:#dc2626;font-size:12px" data-act="rt-clear">病人資料有誤？清除這位病人全部常規</button></div></div>';
   return h;
@@ -366,9 +379,8 @@ function prRow(it,u){
   var mark=r.a?'✓':(r.m?'✗':(r.q||0));
   return '<div class="pr-it'+(dis?' stop':'')+'" data-id="'+prE(it.id)+'"><button class="pr-star'+(u.pins.indexOf(it.id)>=0?' on':'')+'" data-act="pin" aria-label="釘選">★</button>'
     +'<div class="pr-nm">'+prE(it.name)+(dis?'（停用）':'')+'<span class="pr-cd">'+prE(it.code)+'</span></div>'
-    +(dis?'':'<button class="pr-ck'+(r.a?' on':'')+(r.m?' bad':'')+'" data-act="auto" aria-label="上處置">✓</button>'
-      +'<button class="pr-qb" data-act="m">−</button><span class="pr-qn'+((r.q||r.a||r.m)?'':' z')+(r.m?' bad':'')+'">'+mark+'</span><button class="pr-qb" data-act="p">＋</button>'
-      +'<button class="pr-more" data-act="rt" aria-label="設為常規">⋯</button>')
+    +(dis?'':'<button class="pr-cal" data-act="rt" aria-label="設為常規（排日期）">📅</button><button class="pr-ck'+(r.a?' on':'')+(r.m?' bad':'')+'" data-act="auto" aria-label="上處置">✓</button>'
+      +'<button class="pr-qb" data-act="m">−</button><span class="pr-qn'+((r.q||r.a||r.m)?'':' z')+(r.m?' bad':'')+'">'+mark+'</span><button class="pr-qb" data-act="p">＋</button>')
     +'</div>';
 }
 function prBillRes(u){

@@ -183,7 +183,7 @@ function prAdminRender(){
 }
 
 /* —— 表單版面編輯 —— */
-function prFormSave(f){lsSet(PR_FORM_KEY,JSON.stringify(f));}
+function prFormSave(f){f.lay=2;lsSet(PR_FORM_KEY,JSON.stringify(f));}
 function prRefs(id){
   var r={combos:[],st:[],rt:0};
   prPubCombos().forEach(function(c){if((c.rules||[]).some(function(x){return x.item===id;}))r.combos.push(c.name);});
@@ -200,8 +200,10 @@ function prFormEditor(box){
       +'<div class="pr-qrow"><label style="flex:1">表單版本 <input class="pr-pi" id="prFver" value="'+prE(f.version||'')+'"></label></div>'
       +'<div class="pr-seg" style="margin:10px 0">'+f.cols.map(function(c,i){return '<button data-fa="col" data-c="'+i+'" class="'+(i===ci?'on':'')+'">第 '+(i+1)+' 欄</button>';}).join('')+'</div>'
       +'<div class="pr-alist" data-list="grp">';
+    h+='<div class="pr-qrow" style="margin-bottom:6px"><label>這一欄頂端空出幾列（第 1 欄放「約束」方塊用） <input type="number" class="pr-pi" style="width:64px" data-f="lead" min="0" max="10" value="'+(col.lead||0)+'"></label></div>';
     col.groups.forEach(function(g,gi){
       var o=PRA.openG===g.id;
+      if(g.blank){h+='<div class="pr-ce nq-sr"><div class="pr-ceh"><span class="nq-dh">⋮⋮</span><b style="flex:1">▭ 空白列（紙本上留白的格子）</b><input type="number" class="pr-pi" style="width:60px;flex:none" data-f="gblank" data-g="'+gi+'" min="1" max="20" value="'+g.blank+'"> 列<button class="pr-x" data-fa="gdel" data-g="'+gi+'">✕</button></div></div>';return;}
       h+='<div class="pr-ce nq-sr"><div class="pr-ceh"><span class="nq-dh">⋮⋮</span><input class="pr-pi" style="flex:1" data-f="gname" data-g="'+gi+'" value="'+prE(g.name)+'"><button class="pr-ceb" style="flex:0 0 auto;padding:0 8px" data-fa="gtog" data-g="'+gi+'">'+g.items.length+' 項 '+(o?'▾':'▸')+'</button><button class="pr-x" data-fa="gdel" data-g="'+gi+'">✕</button></div>';
       if(o){
         h+='<div class="pr-cebody"><div class="pr-qrow"><label>搬到 <select class="pr-cs" data-f="gmove" data-g="'+gi+'">'+f.cols.map(function(c,i){return '<option value="'+i+'"'+(i===ci?' selected':'')+'>第 '+(i+1)+' 欄</option>';}).join('')+'</select></label></div><div class="pr-alist" data-list="it:'+gi+'">';
@@ -215,7 +217,7 @@ function prFormEditor(box){
       }
       h+='</div>';
     });
-    h+='</div><button class="pr-add" data-fa="gadd">＋新增分組（加在這一欄最後）</button><button class="pr-link" data-fa="reset">還原成程式預設版面</button>';
+    h+='</div><button class="pr-add" data-fa="gadd">＋新增分組（加在這一欄最後）</button><button class="pr-add" data-fa="gblankadd">＋新增空白列（拖曳到想要的位置）</button><button class="pr-link" data-fa="reset">還原成程式預設版面</button>';
     box.innerHTML=h;
   }
   function stamp(){var f=prForm();return f;}
@@ -225,6 +227,7 @@ function prFormEditor(box){
     if(act==='col'){PRA.col=+d.c;PRA.openG=null;render();return;}
     if(act==='gtog'){var gid=col.groups[+d.g].id;PRA.openG=PRA.openG===gid?null:gid;render();return;}
     if(act==='gadd'){var all=[];f.cols.forEach(function(c){c.groups.forEach(function(g){all.push(g);});});var g={id:prNewId('g',all),name:'新分組',items:[]};col.groups.push(g);PRA.openG=g.id;prFormSave(f);render();return;}
+    if(act==='gblankadd'){var al=[];f.cols.forEach(function(c){c.groups.forEach(function(g){al.push(g);});});col.groups.push({id:prNewId('k',al),name:'',blank:1,items:[]});prFormSave(f);render();return;}
     if(act==='gdel'){var gg=col.groups[+d.g];if(gg.items.length&&!confirm('分組「'+gg.name+'」裡還有 '+gg.items.length+' 個項目，要一起刪除？\n（建議改成「停用」或搬到別的分組）'))return;if(!gg.items.length&&!confirm('刪除分組「'+gg.name+'」？'))return;col.groups.splice(+d.g,1);prFormSave(f);render();return;}
     if(act==='iadd'){var g2=col.groups[+d.g],aid=[];f.cols.forEach(function(c){c.groups.forEach(function(x){x.items.forEach(function(i){aid.push(i);});});});g2.items.push({id:prNewId('n',aid.map(function(i){return {id:i.id};})),code:'',name:''});prFormSave(f);render();return;}
     if(act==='idel'){var it=col.groups[+d.g].items[+d.i],rf=prRefs(it.id);if(!confirm('刪除「'+it.name+'」？\n'+(prRefText(rf)?'它還被使用：'+prRefText(rf)+'\n刪除後那些地方會顯示「項目已刪除」。\n建議改用「停用」。':'（如果只是院方不再收費，建議改用「停用」，紙本位置才會保留。）')))return;col.groups[+d.g].items.splice(+d.i,1);prFormSave(f);render();return;}
@@ -234,6 +237,7 @@ function prFormEditor(box){
     var t=e.target;
     if(t.id==='prFver'){var f=F();f.version=t.value;prFormSave(f);return;}
     var fl=t.dataset&&t.dataset.f;if(!fl)return;
+    if(fl==='gblank'||fl==='lead'){var f3=F(),c3=f3.cols[Math.min(PRA.col,f3.cols.length-1)],n3=Math.max(fl==='lead'?0:1,Math.round(+t.value)||0);if(fl==='lead')c3.lead=n3;else c3.groups[+t.dataset.g].blank=n3;prFormSave(f3);return;}
     if(fl==='gname'||fl==='icode'||fl==='iname'){
       var f2=F(),col=f2.cols[Math.min(PRA.col,f2.cols.length-1)],g=col.groups[+t.dataset.g];
       if(fl==='gname')g.name=t.value;else if(fl==='icode')g.items[+t.dataset.i].code=t.value;else g.items[+t.dataset.i].name=t.value;
