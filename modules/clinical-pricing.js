@@ -208,7 +208,7 @@ function prRender(){
   prFoot('');document.getElementById('prFab').innerHTML='';
   var s=PR.screen;
   if(s==='user')prRUser();else if(s==='list')prRList();else if(s==='mine')prRMine();else if(s==='p')prRPatient();
-  else if(s==='combos')prRCombos();else if(s==='print')prRPrintOpt();
+  else if(s==='combos')prRCombos();else if(s==='print')prRPrintOpt();else if(s==='sum')prRSummary();
   if(PR._keepScroll){document.getElementById('prBody').scrollTop=y;PR._keepScroll=false;}
   prRenderModal();prPopFull();
 }
@@ -314,6 +314,7 @@ function prRPatient(){
   prHead('床 '+s.bed+'　'+s.name,prMDW(PR.date)+(PR.date===prToday()?'　今天':''),'back-mine');
   var u=prU(),mine=prMineList(u),i=mine.indexOf(PR.pid);
   var h=prDateBar()+'<div class="pr-pnav"><button data-act="pprev"'+(i>0?'':' disabled')+'>‹ 上一位</button><span>'+(i+1)+' / '+mine.length+'　'+prE(s.pid)+'</span><button data-act="pnext"'+(i<mine.length-1?'':' disabled')+'>下一位 ›</button></div>';
+  h+='<button class="pr-btn pr-sumgo" data-act="sum">📊 摘要總表　<small>項目 × 日期 × 合計，可複製貼進 Excel</small></button>';
   h+=prSecCommon(u)+prSecRoutine(u)+prSecDays(u);
   prBody(h);
   document.getElementById('prFab').innerHTML='<button class="pr-fab" data-act="pop" aria-label="計價">＋</button>';
@@ -546,6 +547,7 @@ function prRPrintOpt(){
   var h='<div class="pr-hint">每張紙記 2 天（左格第 1 天、右格第 2 天）；「上處置」常規預先印 ✓，每日數量的常規印數量。</div>'
     +'<div class="pr-lb">起始日期（從這天開始印，同一組的後面幾天一起印）</div>'+prDateBar()
     +'<div class="pr-hint" style="margin:6px 0">'+prPagePlanText()+'</div>'
+    +prPrintCalHtml()
     +'<div class="pr-lb">要列印的病人（已選 '+PR.pr.sel.filter(function(k){return snap.some(function(x){return x.k===k;});}).length+' 位）</div>'
     +'<div class="pr-row" style="margin-bottom:8px"><button class="pr-btn" style="flex:1;height:40px" data-act="pall">全選（我的病人）</button><button class="pr-btn" style="flex:1;height:40px" data-act="pall-all">全選（全部住院）</button><button class="pr-btn" style="flex:1;height:40px" data-act="pnone">全不選</button></div>'
     +'<div class="pr-pgrid" id="prPG">'+snap.map(function(x){return prTile(x,!!on[x.k],(sm[x.k]?'':'dim')).replace('<div class="pr-pt','<div data-act="ptog" data-k="'+prE(x.k)+'" class="pr-pt')+'';}).join('')+'</div>'
@@ -554,12 +556,26 @@ function prRPrintOpt(){
   prBody(h);
   prFoot('<button class="pr-btn p" style="flex:1;height:48px" data-act="pgo">產生預覽</button>');
 }
-function prPagePlan(start){   // 週一～四一組（2張：一/二、三/四）、週五～日一組（2張：五/六、日）；起始日之前的日期不印，空的面跳過
+function prSpecOpts(){var o=prSpecs(),sel=prSpecSel(),L=o.list.slice().sort(function(a,b){return (b.ts||0)-(a.ts||0);});
+  return L.map(function(x){return '<option value="'+prE(x.id)+'"'+(sel&&sel.id===x.id?' selected':'')+'>'+prE(x.ver)+(x.id===o.cur?'（預設）':'')+'</option>';}).join('');}
+function prPrintCalHtml(){
+  var C=prCal(),sp=prSpecSel();
+  return '<div class="pr-lb">列印方式</div><div class="pr-seg"><button data-act="cal-mode" data-v="over" class="'+(C.mode!=='full'?'on':'')+'">套印（用院方預印單，只印記號）</button><button data-act="cal-mode" data-v="full" class="'+(C.mode==='full'?'on':'')+'">整張重印（含表格）</button></div>'
+   +'<label class="pr-chk"><input type="checkbox" data-cal="duplex"'+(C.duplex?' checked':'')+'> 雙面列印（只有背面有內容時，正面補空白面）</label>'
+   +'<div class="pr-lb">底紙版本（院方換新版底紙時，選對應的版本）</div>'
+   +(prSpecs().list.length?'<select class="pr-cs" style="width:100%;height:42px;font-size:15px" data-spec>'+prSpecOpts()+'</select>':'<div class="pr-hint">還沒有儲存過底紙版本，目前用預設值。到校正工具調好後存成版本，大家就都能選。</div>')
+   +'<div class="pr-calsum"><span>'+(sp?'<b>'+prE(sp.ver)+'</b>　':'')+prE(prCalSummary())+'</span><button class="pr-btn" data-act="cal-open">開啟校正工具</button></div>';
+}
+function prPagePlan(start,duplex){   // 週一～四一組（正面：一/二、背面：三/四）、週五～日一組（正面：五/六、背面：日）；起始日之前的日期不印
   var dow=prDow(start),mon=prAdd(start,-((dow+6)%7)),g1=dow>=1&&dow<=4,b=g1?mon:prAdd(mon,4);
   var pairs=g1?[[0,1],[2,3]]:[[0,1],[2]],pages=[];
-  pairs.forEach(function(pr){var ds=pr.map(function(i){return prAdd(b,i);}).filter(function(d){return d>=start;});if(ds.length)pages.push(ds);});
+  pairs.forEach(function(pr,i){var ds=pr.map(function(k){return prAdd(b,k);}).filter(function(d){return d>=start;});
+    pages.push({side:i?'b':'f',ds:ds});});
+  if(!pages[1].ds.length)pages.pop();                       // 背面沒內容：不印
+  if(!pages[0].ds.length&&!duplex)pages.shift();            // 正面沒內容：單面列印時略過；雙面列印要留一張空白面
   return pages;}
-function prPagePlanText(){var pg=prPagePlan(PR.date);return '每位病人 '+pg.length+' 張：'+pg.map(function(p,i){return (i?'背面 ':'正面 ')+p.map(prMD2).join('、');}).join('；');}
+function prPagePlanText(){var C=prCal(),pg=prPagePlan(PR.date,C.duplex);
+  return '每位病人 '+pg.length+' 張：'+pg.map(function(p){return (p.side==='b'?'背面 ':'正面 ')+(p.ds.length?p.ds.map(prMD2).join('、'):'（空白，不印）');}).join('；');}
 function prWeekStart(date,grp){var dow=prDow(date),mon=prAdd(date,-((dow+6)%7));return grp==='wk1'?mon:prAdd(mon,4);}
 function prTally(n){n=Math.round(+n)||0;return n<=0?'':(n<=5?['一','丅','下','止','正'][n-1]:String(n));}   // ≤5 用正字筆畫，>5 用數字
 function prTicks(u,pid,date){   // 常規的類型為準：上處置→✓（有「沒上」改記數量才印數量）；每日記數量→實際數量（沒動過就印預設）；常規以外的額外計價→實際數量
@@ -572,24 +588,115 @@ function prTicks(u,pid,date){   // 常規的類型為準：上處置→✓（有
   Object.keys(rc).forEach(function(id){if(sk[id])return;var x=rc[id]||{};
     if(x.q>0)m[id]=prTally(x.q);else if(x.a)m[id]='✓';});
   return m;}
-function prSheetHtml(u,pid,d1,d2){
+function prSheetHtml(u,pid,d1,d2,side,P){
   var s=prSnapOf(pid)||{bed:pid};
-  return prSheetRender({form:prForm(),bed:s.bed,d1:prMD2(d1),d2:d2?prMD2(d2):'',t1:prTicks(u,pid,d1),t2:d2?prTicks(u,pid,d2):{},P:prPrintParams()});
+  return prSheetRender({form:prForm(),bed:s.bed,d1:prMD2(d1),d2:d2?prMD2(d2):'',t1:prTicks(u,pid,d1),t2:d2?prTicks(u,pid,d2):{},P:P||prPrintParams(),side:side});
 }
-function prPrintParams(){var P=prClone(PR_PRINT_DEF);try{var o=JSON.parse(ls('ward_pr_print')||'null');if(o)Object.keys(o).forEach(function(k){P[k]=o[k];});}catch(e){}return P;}
-function prPrintPreview(){
-  var u=prU(),snap=prSnap();
-  var pids=snap.filter(function(x){return PR.pr.sel.indexOf(x.k)>=0;}).map(function(x){return x.k;});   // 依床號順序
-  if(!pids.length){prToast('請先選擇要列印的病人');return;}
-  var pairs=prPagePlan(PR.date);
-  var P=prPrintParams(),h='';pids.forEach(function(pid){pairs.forEach(function(p){h+=prSheetHtml(u,pid,p[0],p[1]||null);});});
+/* —— 底紙版本（共用規格）：每個版本＝版面尺寸＋校正值，存雲端 ward_pr_specs，大家共用；各電腦自己記「現在選哪個版本」與「套印／雙面」 —— */
+var PR_SPEC_KEY='ward_pr_specs';
+var PR_CAL_KEYS=['offX','offY','scX','scY','sepBack','bOffX','bOffY','ink','markPct'];    // 校正值
+var PR_LAY_KEYS=['tblLeft','tblTop','rowH','colW','qtyW','codeW','bedX','bedY','dtX','dtY'];   // 版面尺寸（不同版本的底紙常常不一樣）
+function prSpecs(){var o=null;try{o=JSON.parse(ls(PR_SPEC_KEY)||'null');}catch(e){}if(!o||!o.list)o={list:[],cur:''};return o;}
+function prSpecSaveAll(o){lsSet(PR_SPEC_KEY,JSON.stringify(o));}
+function prSpecSel(){var o=prSpecs(),id='';try{id=localStorage.getItem('local_pr_spec')||'';}catch(e){}
+  var f=function(i){for(var k=0;k<o.list.length;k++)if(o.list[k].id===i)return o.list[k];return null;};
+  return f(id)||f(o.cur)||null;}
+function prSpecPick(id){try{localStorage.setItem('local_pr_spec',id||'');}catch(e){}}
+function prSpecVals(sp){   // 該版本的 {cal,lay}；沒有版本時用預設值（舊的本機校正值當作起點）
+  var cal={},lay={},D=PR_PRINT_DEF,leg={};
+  if(!sp){try{leg=JSON.parse(localStorage.getItem('local_pr_cal')||'null')||{};}catch(e){}}
+  PR_CAL_KEYS.forEach(function(k){cal[k]=sp&&sp.cal&&sp.cal[k]!==undefined?sp.cal[k]:(leg[k]!==undefined?leg[k]:D[k]);});
+  PR_LAY_KEYS.forEach(function(k){lay[k]=sp&&sp.lay&&sp.lay[k]!==undefined?sp.lay[k]:D[k];});
+  return {cal:cal,lay:lay};}
+function prLocalOpt(){var o={mode:PR_PRINT_DEF.mode,duplex:PR_PRINT_DEF.duplex};
+  try{var c=JSON.parse(localStorage.getItem('local_pr_cal')||'null');if(c){if(c.mode!==undefined)o.mode=c.mode;if(c.duplex!==undefined)o.duplex=c.duplex;}}catch(e){}return o;}
+function prCal(){var v=prSpecVals(prSpecSel()),o=Object.assign({},v.cal),l=prLocalOpt();o.mode=l.mode;o.duplex=l.duplex;return o;}   // 目前生效的校正值＋本機選項
+function prCalSave(o){var l=prLocalOpt();if(o.mode!==undefined)l.mode=o.mode;if(o.duplex!==undefined)l.duplex=o.duplex;try{localStorage.setItem('local_pr_cal',JSON.stringify(l));}catch(e){}}   // 只存本機選項（套印／雙面）
+function prPrintParams(ov){var P=prClone(PR_PRINT_DEF);try{var o=JSON.parse(ls('ward_pr_print')||'null');if(o)Object.keys(o).forEach(function(k){P[k]=o[k];});}catch(e){}
+  var v=ov||prSpecVals(prSpecSel());PR_LAY_KEYS.forEach(function(k){P[k]=v.lay[k];});PR_CAL_KEYS.forEach(function(k){P[k]=v.cal[k];});
+  var l=prLocalOpt();P.mode=l.mode;P.duplex=l.duplex;return P;}
+function prScanGet(side){try{return localStorage.getItem('local_pr_scan_'+side)||'';}catch(e){return '';}}
+function prTestSheets(P){   // 校正測試頁：正面、背面各一張，表格線用紅色、四角十字
+  var f=prForm(),t={};f.cols.forEach(function(c){var n=0;c.groups.forEach(function(g){(g.items||[]).forEach(function(it){if(n++<4)t[it.id]='✓';});});});
+  var Q=Object.assign({},P,{mode:'over',grid:true}),d=prMD2(prToday());
+  return ['f','b'].map(function(sd){return prSheetRender({form:f,bed:'測試',d1:d,d2:d,t1:t,t2:t,P:Q,side:sd});}).join('');
+}
+function prPrintPreview(test,ov){
+  var u=prU(),snap=prSnap(),P=prPrintParams(ov),h='',nSheets=0,nP=0,sp=prSpecSel();
+  if(test===true){h=prTestSheets(P);nSheets=2;nP=0;}
+  else{
+    var pids=snap.filter(function(x){return PR.pr.sel.indexOf(x.k)>=0;}).map(function(x){return x.k;});   // 依床號順序
+    if(!pids.length){prToast('請先選擇要列印的病人');return;}
+    var pages=prPagePlan(PR.date,P.duplex);nP=pids.length;
+    pids.forEach(function(pid){pages.forEach(function(p){
+      h+=p.ds.length?prSheetHtml(u,pid,p.ds[0],p.ds[1]||null,p.side,P):prSheetBlank();nSheets++;});});
+  }
   var old=document.getElementById('prPrintRoot');if(old)old.remove();
-  var r=document.createElement('div');r.id='prPrintRoot';r.className='pr-printroot';
-  r.innerHTML='<style>'+prPrintCss(P)+'</style><div class="pr-pbar"><button class="pr-btn" data-pact="close">關閉</button><span>'+pids.length+' 位病人，共 '+(pids.length*pairs.length)+' 張</span><button class="pr-btn p" data-pact="print">列印</button></div><div class="pr-pwrap">'+h+'</div>';
-  r.addEventListener('click',function(e){var b=e.target.closest('[data-pact]');if(!b)return;if(b.dataset.pact==='close')r.remove();else window.print();});
+  var r=document.createElement('div');r.id='prPrintRoot';r.className='pr-printroot'+(P.mode!=='full'?' showform':'');
+  var scan={f:prScanGet('f'),b:prScanGet('b')};
+  r.innerHTML='<style>'+prPrintCss(P)+'</style><div class="pr-pbar"><button class="pr-btn" data-pact="close">關閉</button><span class="pr-pinfo">'+(test===true?'校正測試頁（正面＋背面）':nP+' 位病人，共 '+nSheets+' 張')+'　'+(P.mode==='full'?'整張重印':'套印')+(test!==true&&sp?'　底紙：'+prE(sp.ver):'')+'</span><button class="pr-btn p" data-pact="print">列印</button></div>'
+    +'<div class="pr-pbar2"><label><input type="checkbox" data-pact="showform"'+(P.mode!=='full'?' checked':'')+'> 預覽時顯示表格（不會印出）</label>'
+    +'<label>疊上掃描圖：<button class="pr-btn" data-pact="scan" data-s="f">正面</button><button class="pr-btn" data-pact="scan" data-s="b">背面</button><input type="file" accept="image/*" id="prScanIn" style="display:none"></label>'
+    +'<label>透明度 <input type="range" min="10" max="90" value="40" data-pact="op"></label><span class="pr-hint" style="margin:0">掃描圖只用來對位，不會印出</span></div>'
+    +'<div class="pr-pwrap">'+h+'</div>';
+  var curSide='f';
+  function overlay(op){[].forEach.call(r.querySelectorAll('.prs'),function(sh){var old2=sh.querySelector('.prs-scan');if(old2)old2.remove();var u2=scan[sh.dataset.side||'f'];if(!u2)return;var im=document.createElement('img');im.className='prs-scan';im.src=u2;im.style.opacity=op;sh.appendChild(im);});}
+  var op=0.4;
+  r.addEventListener('click',function(e){var b=e.target.closest('[data-pact]');if(!b)return;var a2=b.dataset.pact;
+    if(a2==='close')r.remove();else if(a2==='print')window.print();
+    else if(a2==='scan'){curSide=b.dataset.s;document.getElementById('prScanIn').click();}});
+  r.addEventListener('input',function(e){var t=e.target;if(t.dataset.pact==='op'){op=t.value/100;overlay(op);}});
+  r.addEventListener('change',function(e){var t=e.target;
+    if(t.dataset&&t.dataset.pact==='showform'){r.classList.toggle('showform',t.checked);return;}
+    if(t.id==='prScanIn'&&t.files&&t.files[0]){prScanLoad(t.files[0],function(url){scan[curSide]=url;try{localStorage.setItem('local_pr_scan_'+curSide,url);}catch(e2){prToast('掃描圖太大，只在這次預覽使用');}overlay(op);});t.value='';}});
   document.body.appendChild(r);document.body.classList.add('pr-printing');
-  prSheetFit(r,P);
+  prSheetFit(r,P);overlay(op);
   var obs=new MutationObserver(function(){if(!document.getElementById('prPrintRoot')){document.body.classList.remove('pr-printing');obs.disconnect();}});obs.observe(document.body,{childList:true});
+}
+function prScanLoad(file,cb){   // 掃描圖縮到寬 1400px 以內再存，省空間
+  var fr=new FileReader();fr.onload=function(){var im=new Image();im.onload=function(){var k=Math.min(1,1400/im.width),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);cb(c.toDataURL('image/jpeg',0.8));};im.src=fr.result;};fr.readAsDataURL(file);}
+
+/* ───────── 摘要總表：項目 × 日期 × 合計（一位病人、一段日期），可一鍵複製貼進 Excel ───────── */
+function prDayQty(u,pid,date){   // 當天每個項目的數量（數字版的 prTicks；未到的日期＝依常規預排的數量）
+  var m={},sk={},rc=prRecOf(u,pid,date);
+  prSchedList(u,pid,date).forEach(function(r){var x=rc[r.id]||{};sk[r.id]=1;
+    m[r.id]=r.k==='qty'?(x.q>0?x.q:(+r.q||0)):((x.m&&x.q>0)?x.q:1);});
+  Object.keys(rc).forEach(function(id){if(sk[id])return;var x=rc[id]||{};if(x.q>0)m[id]=x.q;else if(x.a)m[id]=1;});
+  return m;}
+function prSumData(u,pid,ds){
+  var ix=prIdx(),per=ds.map(function(d){return prDayQty(u,pid,d);}),rows=[];
+  ix.items.forEach(function(it){var q=per.map(function(m){return m[it.id]>0?+m[it.id]:0;}),tot=q.reduce(function(a,b){return a+b;},0);
+    if(tot>0)rows.push({it:it,q:q,tot:tot});});
+  return rows;}
+function prSumDates(){var S=PR.sm,ds=[];for(var i=S.n-1;i>=0;i--)ds.push(prAdd(S.end,-i));return ds;}
+function prRSummary(){
+  var s=prSnapOf(PR.pid);if(!s){PR.screen='mine';return prRMine();}
+  if(!PR.sm)PR.sm={n:7,end:PR.date};
+  prHead('摘要總表','床 '+s.bed+'　'+s.name,'back-p');
+  var S=PR.sm,u=prU(),ds=prSumDates(),rows=prSumData(u,PR.pid,ds),today=prToday();
+  var h='<div class="pr-datebar"><button class="pr-db" data-act="sum-prev">‹</button><button class="pr-dt" data-act="sum-today">'+prE(prMD2(ds[0])+' – '+prMD2(ds[ds.length-1]))+(S.end===today?'　到今天':'')+'</button><button class="pr-db" data-act="sum-next">›</button></div>'
+    +'<div class="pr-seg" style="margin:8px 0">'+[3,7,14].map(function(n){return '<button data-act="sum-n" data-v="'+n+'" class="'+(S.n===n?'on':'')+'">'+n+' 天</button>';}).join('')+'</div>';
+  if(!rows.length)h+='<div class="pr-hint" style="padding:16px 4px">這段日期沒有任何計價紀錄，也沒有常規預排的項目。</div>';
+  else{
+    h+='<div class="pr-sumw"><table class="pr-sumt"><thead><tr><th class="nm">項目</th>'+ds.map(function(d){return '<th'+(d>today?' class="fu"':'')+'>'+prE(prMD2(d))+'<small>'+PR_DN[prDow(d)]+'</small></th>';}).join('')+'<th class="tt">合計</th></tr></thead><tbody>'
+      +rows.map(function(r){return '<tr><td class="nm">'+prE(r.it.name)+'<small>'+prE(r.it.code)+'</small></td>'+r.q.map(function(q,i){return '<td'+(ds[i]>today?' class="fu"':'')+'>'+(q>0?q:'')+'</td>';}).join('')+'<td class="tt">'+r.tot+'</td></tr>';}).join('')
+      +'</tbody></table></div>'
+      +'<div class="pr-hint" style="margin-top:8px">共 '+rows.length+' 個項目。灰色日期（還沒到）是依常規預排的數量，實際記錄後會以記錄為準。每天的數量算法跟列印的記號一樣：上處置的常規算 1 次，「沒上」改記的數量、每日記數量的常規照實際數量。</div>';
+  }
+  prBody(h);
+  prFoot(rows.length?'<button class="pr-btn p" style="flex:1;height:48px" data-act="sum-copy">複製（貼進 Excel）</button>':'');
+}
+function prSumText(){
+  var s=prSnapOf(PR.pid)||{},ds=prSumDates(),rows=prSumData(prU(),PR.pid,ds),L=[];
+  L.push(['床號',s.bed,'姓名',s.name,'病歷號',s.pid||PR.pid,'日期',prMD2(ds[0])+'-'+prMD2(ds[ds.length-1])].join('\t'));
+  L.push(['代碼','項目'].concat(ds.map(prMD2),['合計']).join('\t'));
+  rows.forEach(function(r){L.push([r.it.code,r.it.name].concat(r.q.map(function(q){return q>0?q:'';}),[r.tot]).join('\t'));});
+  return L.join('\n');}
+function prSumCopy(){
+  var t=prSumText(),ok=function(){prToast('已複製，到 Excel 貼上就好');},fb=function(){
+    var a=document.createElement('textarea');a.value=t;a.style.cssText='position:fixed;left:-9999px;top:0';document.body.appendChild(a);a.select();
+    var r=false;try{r=document.execCommand('copy');}catch(e){}a.remove();if(r)ok();else prToast('複製失敗，請改用電腦的瀏覽器');};
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(ok,fb);else fb();
 }
 
 /* ───────── 事件 ───────── */
@@ -598,8 +705,11 @@ function prOnInput(e){
   if(t.id==='prQ'){if(e.isComposing)return;PR.q=t.value;prPopRes();return;}   // 輸入中文（注音）時不重畫，組字完成後才更新
   if(t.classList&&t.classList.contains('pr-sugq')&&PR.act&&PR.act.out){PR.act.out[+t.dataset.i].qty=Math.max(0,+t.value||0);}
 }
+function prCalRead(t){var C={},k=t.dataset.cal;C[k]=t.checked;prCalSave(C);prKeep();prRender();}   // 套印／雙面：只存這台電腦
 function prOnChange(e){
   var t=e.target;
+  if(t.dataset&&t.dataset.cal){prCalRead(t);return;}
+  if(t.dataset&&t.dataset.spec!==undefined){prSpecPick(t.value);prKeep();prRender();return;}
   if(t.id==='prDateIn'&&t.value){PR.date=t.value;prRender();}
 }
 function prDateOf(a){var d=a.closest('[data-date]');return d?d.dataset.date:PR.date;}
@@ -613,6 +723,12 @@ function prOnClick(e){
     case 'back-list':PR.screen='list';PR.sel=null;prRender();break;
     case 'back-mine':PR.screen='mine';PR.pid=null;PR.act=null;PR.pop=false;prRender();break;
     case 'back-p':PR.screen='p';prRender();break;
+    case 'sum':PR.sm={n:7,end:PR.date};PR.screen='sum';prRender();break;
+    case 'sum-n':PR.sm.n=+ds.v;prRender();break;
+    case 'sum-prev':PR.sm.end=prAdd(PR.sm.end,-PR.sm.n);prRender();break;
+    case 'sum-next':PR.sm.end=prAdd(PR.sm.end,PR.sm.n);prRender();break;
+    case 'sum-today':PR.sm.end=prToday();prRender();break;
+    case 'sum-copy':prSumCopy();break;
     case 'back-print':PR.screen=PR.pid?'p':'mine';prRender();break;
     case 'user':hoSetUser(ds.n);PR.screen='list';PR.sel=null;prPrune();if(!prU().snap)prUpdateList(true);prRender();break;
     case 'upd':if(prUpdateList(false)!==false){PR.sel=null;prRender();}break;
@@ -671,6 +787,8 @@ function prOnClick(e){
     case 'm-del':{var mid=PR.m.id;prUpd(function(u){var p=u.pts[PR.pid];if(p)p.rt=(p.rt||[]).filter(function(r){return r.id!==mid;});});PR.m=null;prKeep();prRender();break;}
     case 'print':PR.screen='print';PR.pr.grp='';PR.pr.sel=null;prRender();break;
     case 'pg':PR.pr.grp=ds.v;prKeep();prRender();break;
+    case 'cal-mode':{var C=prCal();C.mode=ds.v;prCalSave(C);PR.pr.calOpen=true;prKeep();prRender();break;}
+    case 'cal-open':prCalOpen();break;
     case 'pall':PR.pr.sel=prU().sel.slice();prKeep();prRender();break;
     case 'pall-all':PR.pr.sel=prSnap().map(function(x){return x.k;});prKeep();prRender();break;
     case 'pnone':PR.pr.sel=[];prKeep();prRender();break;

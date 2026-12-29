@@ -180,13 +180,14 @@ function togglePrAdmin(){
 }
 function prAdminRender(){
   var b=document.getElementById('prAdminBody');if(!b)return;
-  var tabs=[['form','表單版面'],['combo','公版組合'],['st','常用內含'],['stop','已停用項目']];
+  var tabs=[['form','表單版面'],['combo','公版組合'],['st','常用內含'],['stop','已停用項目'],['cal','列印校正']];
   b.innerHTML='<div class="pr-seg" style="margin-bottom:12px;flex-wrap:wrap">'+tabs.map(function(t){return '<button data-adm="'+t[0]+'" class="'+(PRA.tab===t[0]?'on':'')+'">'+t[1]+'</button>';}).join('')+'</div><div id="prAdminTab"></div>';
   b.onclick=function(e){var x=e.target.closest('[data-adm]');if(x){PRA.tab=x.dataset.adm;prAdminRender();}};
   var box=document.getElementById('prAdminTab');
   if(PRA.tab==='form')prFormEditor(box);
   else if(PRA.tab==='combo')prComboEditor(box,{get:prPubCombos,set:function(a){lsSet(PR_COMBO_KEY,JSON.stringify(a));},reset:function(){lsRemove(PR_COMBO_KEY);},pub:[],note:'這是「公版」，所有使用者共用；每個人還可以在自己的計價頁再加自己的組合。'});
   else if(PRA.tab==='st')prCommonEditor(box);
+  else if(PRA.tab==='cal')prCalAdmin(box);
   else prStopList(box);
 }
 

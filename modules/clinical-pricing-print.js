@@ -17,11 +17,35 @@ var PR_PRINT_DEF={
   footSz:8, footLX:17.3, footLY:290.2, footRX:133.5,
   dateMode:'under', // under＝日期印在床號下方（框外）　hdr＝印在第一欄表頭兩個數量格　lead＝印在第一欄上方空白方塊
   leadText:true,    // 第一欄上方方塊是否印原本的約束文字
-  fit:true
+  fit:true,
+  /* ── 套印／校正（各台電腦＋印表機自己存在本機 local_pr_cal，不上雲） ── */
+  mode:'over',      // over＝套印（只印床號、日期、數量記號，印在院方預印單上）　full＝整張重印（含表格線與文字）
+  duplex:true,      // 雙面列印：只有背面有內容時，正面補一張空白，避免正反面錯位
+  offX:0, offY:0,   // 整體位置偏移（mm，正＝往右／往下）
+  scX:100, scY:100, // 整體縮放（%）
+  sepBack:false, bOffX:0, bOffY:0,   // 背面再額外偏移（雙面印表機正反面常差一點點）
+  ink:'black',      // black／blue／red
+  markPct:100,      // 數量記號大小（%）
+  grid:false        // 校正測試頁：把表格線用紅色印出來，疊在預印單上看有沒有對齊
 };
+var PR_INK={black:'#111827',blue:'#1d4ed8',red:'#dc2626'};
 function prPrintCss(P){
-  var L=P.lineW+'mm solid #000';
-  return '.prs{position:relative;width:210mm;height:297mm;background:#fff;color:#000;overflow:hidden;font-family:'+P.fontBody+';box-sizing:border-box;page-break-after:always;break-after:page}'
+  var L=P.lineW+'mm solid #000',ink=PR_INK[P.ink]||PR_INK.black;
+  return '.prs-in{position:absolute;left:0;top:0;width:210mm;height:297mm;transform-origin:0 0}'
+   +'.prs.over{color:'+ink+';background:transparent}'
+   +'.prs.over .pv,.prs.over th,.prs.over td.c,.prs.over td.n,.prs.over .gt,.prs.over td.lead *,.prs.over td.stp{visibility:hidden}'
+   +'.prs.over td,.prs.over th,.prs.over table{border-color:transparent!important}'
+   +'.prs.over .prs-stk{border-color:transparent}'
+   +'.prs.over.grid td,.prs.over.grid th,.prs.over.grid table{border-color:#e11d48!important}.prs.over.grid .prs-stk{border-color:#e11d48}'
+   +'.prs-cx{position:absolute;width:6mm;height:6mm;transform:translate(-50%,-50%);color:#e11d48}.prs-cx:before,.prs-cx:after{content:"";position:absolute;background:#e11d48}.prs-cx:before{left:0;right:0;top:50%;height:.25mm}.prs-cx:after{top:0;bottom:0;left:50%;width:.25mm}'
+   +'.prs-bn{position:absolute;left:0;right:0;top:45%;text-align:center;color:#94a3b8;font:14px sans-serif}'
+   +'.prs-scan{position:absolute;left:0;top:0;width:100%;height:100%;pointer-events:none}'
+   +'@media print{.prs-bn,.prs-scan{display:none!important}}'
+   +'.prs-ghost{position:absolute;left:0;top:0;width:210mm;height:297mm;visibility:hidden;opacity:.38;pointer-events:none}'
+   +'.prs.over .prs-ghost *{visibility:inherit!important}'
+   +'.prs.over .prs-ghost td,.prs.over .prs-ghost th,.prs.over .prs-ghost table{border-color:#000!important}.prs.over .prs-ghost .prs-stk{border-color:#000}'
+   +'@media screen{.showform .prs-ghost{visibility:visible}}'
+   + '.prs{position:relative;width:210mm;height:297mm;background:#fff;color:#000;overflow:hidden;font-family:'+P.fontBody+';box-sizing:border-box;page-break-after:always;break-after:page}'
    +'.prs .a{position:absolute;white-space:nowrap;transform:translate(-50%,-50%)}'
    +'.prs-hosp{font-family:'+P.fontTitle+';font-size:'+P.hospSz+'pt;letter-spacing:'+P.hospSpacing+'mm;left:'+P.hospX+'mm;top:'+P.hospY+'mm;font-weight:700}'
    +'.prs-title{font-family:'+P.fontTitle+';font-size:'+P.titleSz+'pt;left:'+P.titleX+'mm;top:'+P.titleY+'mm;font-weight:700}'
@@ -35,7 +59,7 @@ function prPrintCss(P){
    +'.prs tr{height:'+P.rowH+'mm}'
    +'.prs col.q{width:'+P.qtyW+'mm}.prs col.c{width:'+P.codeW+'mm}'
    +'.prs th{font-size:'+P.thSz+'pt;text-align:center;letter-spacing:.3mm}'
-   +'.prs td.q{text-align:center;font-size:'+P.qtySz+'pt;font-weight:700;padding:0}'
+   +'.prs td.q{text-align:center;font-size:'+(P.qtySz*(P.markPct||100)/100)+'pt;font-weight:700;padding:0}'
    +'.prs td.c{font-size:'+P.codeSz+'pt;text-align:left!important}'
    +'.prs td.n{font-size:'+P.nameSz+'pt;text-align:left!important}.prs td.n .fit,.prs td.c .fit{text-align:left;margin-left:0}'
    +'.prs td.stp{text-align:center;font-size:'+(P.nameSz)+'pt}'
@@ -67,13 +91,22 @@ function prColRows(c){
 }
 function prRowCount(rows){return rows.reduce(function(n,x){return n+(x.t==='lead'?x.n:1);},0);}
 function prE2(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+function prSheetBlank(msg){return '<div class="prs"><div class="prs-bn">'+prE2(msg||'此面空白（雙面列印用，不印任何內容）')+'</div></div>';}
 function prSheetRender(o){
-  var P=o.P,f=o.form,cols=f.cols.map(prColRows),N=Math.max.apply(null,cols.map(prRowCount));
-  var h='<div class="prs">'
-   +'<div class="a prs-hosp">衛生福利部臺南醫院</div><div class="a prs-title">內科病房治療費用及衛材使用紀錄單</div>'
-   +'<div class="a prs-lbl">床號：</div><div class="prs-stk">病患名條貼紙黏貼處</div>'
-   +'<div class="a prs-yk">約束→</div>'+'<div class="a prs-bed">'+prE2(o.bed)+'</div>'
+  var P=o.P,over=P.mode!=='full',back=o.side==='b',ox=(+P.offX||0)+((back&&P.sepBack)?(+P.bOffX||0):0),oy=(+P.offY||0)+((back&&P.sepBack)?(+P.bOffY||0):0);
+  var tf='translate('+ox+'mm,'+oy+'mm) scale('+((+P.scX||100)/100)+','+((+P.scY||100)/100)+')';
+  var h='<div class="prs'+(over?' over':'')+(over&&P.grid?' grid':'')+'" data-side="'+(o.side||'f')+'">'
+   +(over&&!P.grid?'<div class="prs-ghost"><div class="prs-in">'+prSheetInner(Object.assign({},o,{bed:'',d1:'',d2:'',t1:{},t2:{},P:Object.assign({},P,{mode:'full',grid:false})}))+'</div></div>':'')
+   +'<div class="prs-in" style="transform:'+tf+'">'+prSheetInner(o)+'</div></div>';
+  return h;
+}
+function prSheetInner(o){
+  var P=o.P,f=o.form,cols=f.cols.map(prColRows),N=Math.max.apply(null,cols.map(prRowCount)),over=P.mode!=='full';
+  var h='<div class="a prs-hosp pv">衛生福利部臺南醫院</div><div class="a prs-title pv">內科病房治療費用及衛材使用紀錄單</div>'
+   +'<div class="a prs-lbl pv">床號：</div><div class="prs-stk pv">病患名條貼紙黏貼處</div>'
+   +'<div class="a prs-yk pv">約束→</div>'+'<div class="a prs-bed">'+prE2(o.bed)+'</div>'
    +(P.dateMode==='under'?'<div class="a prs-dt">'+prE2(o.d1||'')+(o.d2?'　'+prE2(o.d2):'')+'</div>':'');
+  if(over&&P.grid){var tw=3*P.colW,th=N*P.rowH;[[0,0],[tw,0],[0,th],[tw,th]].forEach(function(c){h+='<div class="prs-cx" style="left:'+(P.tblLeft+c[0])+'mm;top:'+(P.tblTop+c[1])+'mm"></div>';});}
   cols.forEach(function(rows,ci){
     var n=prRowCount(rows);for(;n<N;n++)rows.push({t:'blank'});
     h+='<div class="prs-col" style="left:'+(P.tblLeft+ci*P.colW)+'mm"><table style="border:'+P.outerW+'mm solid #000"><colgroup><col class="q"><col class="q"><col class="c"><col></colgroup>';
@@ -94,7 +127,7 @@ function prSheetRender(o){
     });
     h+='</table></div>';
   });
-  h+='<div class="prs-fl">'+prE2(f.version||'')+'</div><div class="prs-fr">日期序號：</div></div>';
+  h+='<div class="prs-fl pv">'+prE2(f.version||'')+'</div><div class="prs-fr pv">日期序號：</div>';
   return h;
 }
 // 太長的字：橫向壓縮到放得進格子（像原版的窄體字）
