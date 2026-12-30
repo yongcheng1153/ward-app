@@ -61,22 +61,37 @@ function satSeed(){
   return d;
 }
 
+/* —— 圖(一)(七) 的期別一律依時間排序（月份資料用該月，季別資料用該季最後一個月）—— */
+function satPKey(p){
+  var q=satParseQk(p.qk);if(q)return q.y*12+q.q*3;
+  var m=/(\d+)\s*年\s*(?:0?(\d{1,2})\s*月|Q\s*([1-4]))/i.exec(p.label||'');
+  if(m)return (+m[1])*12+(m[2]?Math.min(+m[2],12):(+m[3])*3);
+  return 1e9;}
+function satPSort(list){   // 就地排序（穩定：同時間維持原本先後）
+  var a=list.map(function(p,i){return {p:p,i:i,k:satPKey(p)};});
+  a.sort(function(x,y){return x.k-y.k||x.i-y.i;});
+  a.forEach(function(x,i){list[i]=x.p;});return list;}
+
 /* —— 組成 Excel 要用的資料（某一年、截到第 q 季）—— */
 function satBefore(k,y,q){var p=satParseQk(k);return !!p&&(p.y<y||(p.y===y&&p.q<=q));}
 function satPeriods1(d,y,q){
-  var out=[];d.p1.forEach(function(p){
+  var out=[];satPSort(d.p1.slice()).forEach(function(p){
     if(!p.inc)return;
     if(p.qk){if(!satBefore(p.qk,y,q))return;var r=d.rec[p.qk];if(!r||r.moved==null||r.appt==null||r.back==null)return;
       out.push({label:p.label,moved:r.moved,appt:r.appt,back:r.back});}
     else out.push({label:p.label,moved:p.moved,appt:p.appt,back:p.back});});
   return out;}
 function satPeriods7(d,y,q){
-  var out=[];d.p7.forEach(function(p){
+  var out=[];satPSort(d.p7.slice()).forEach(function(p){
     if(!p.inc)return;
     if(p.qk){if(!satBefore(p.qk,y,q))return;var r=d.rec[p.qk];if(!r||r.appt2==null||r.back2==null)return;out.push({label:p.label,a2:r.appt2,b2:r.back2});}
     else out.push({label:p.label,a2:p.a2,b2:p.b2});});
   return out;}
-function satYears(d,y){var ys=[];Object.keys(d.rec).forEach(function(k){var p=satParseQk(k);if(p&&p.y<=y&&ys.indexOf(p.y)<0)ys.push(p.y);});if(ys.indexOf(y)<0)ys.push(y);return ys.sort(function(a,b){return a-b;});}
+function satAllYears(d){var ys=[];Object.keys(d.rec).forEach(function(k){var p=satParseQk(k);if(p&&ys.indexOf(p.y)<0)ys.push(p.y);});return ys.sort(function(a,b){return a-b;});}
+function satYears(d,y){   // 圖(二)～(五) 要畫的年度：有資料、不超過 y、沒被取消勾選（y 本身一定會畫）
+  var ys=[];Object.keys(d.rec).forEach(function(k){var p=satParseQk(k);if(p&&p.y<=y&&ys.indexOf(p.y)<0)ys.push(p.y);});
+  if(ys.indexOf(y)<0)ys.push(y);
+  var ex=d.yex||[];return ys.filter(function(yy){return yy===y||ex.indexOf(yy)<0;}).sort(function(a,b){return a-b;});}
 function satMatrix(d,y,q,f){   // 年 × 季 的數字，目前這一年的後面幾季留空
   var rows=[];satYears(d,y).forEach(function(yy){var r=[];for(var i=1;i<=4;i++){var rec=(yy===y&&i>q)?null:d.rec[satQk(yy,i)];r.push(rec&&rec[f]!=null?rec[f]:null);}rows.push({year:yy,v:r});});
   return rows;}

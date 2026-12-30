@@ -174,7 +174,7 @@ function renderAuditForm(){
   var h='<div style="background:#fff;width:min(460px,100%);max-height:90vh;border-radius:18px;box-shadow:0 12px 40px rgba(0,0,0,.25);display:flex;flex-direction:column;overflow:hidden;">';
   h+='<div style="padding:16px 20px;border-bottom:1px solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;"><div style="font-size:18px;font-weight:800;color:#1e293b;">'+(_auditEditId?'修改紀錄':'新增紀錄')+'</div>'
     +'<button onclick="closeAuditForm()" style="border:none;background:#f1f5f9;color:#64748b;width:32px;height:32px;border-radius:50%;cursor:pointer;font-size:16px;">✕</button></div>';
-  h+='<div style="padding:18px 20px;overflow-y:auto;">';
+  h+='<div style="padding:18px 20px;overflow-y:auto;flex:1 1 auto;min-height:0;">';
   // 科別
   h+='<label style="'+lab+'">科別</label><select id="auditDept" onchange="auditDeptChange(this.value)" style="'+inp+'margin-bottom:14px;"><option value="">請選擇科別</option>';
   auditDeptList(f.department).forEach(function(d){h+='<option value="'+escAttr(d)+'"'+(f.department===d?' selected':'')+'>'+esc(d)+'</option>';});
@@ -206,8 +206,9 @@ function renderAuditForm(){
   h+='<label style="'+lab+'">機構</label><input type="text" value="'+escAttr(f.institution)+'" placeholder="如：怡安、宜仁..." oninput="_auditForm.institution=this.value" style="'+inp+'margin-bottom:14px;">';
   h+='<label style="'+lab+'">備註</label><textarea rows="2" placeholder="請輸入異常狀況或備註..." oninput="_auditForm.remarks=this.value" style="'+inp+'">'+esc(f.remarks)+'</textarea>';
   h+='</div>';
-  h+='<button onclick="submitAuditForm()" style="width:100%;margin-top:16px;padding:14px;border:none;border-radius:14px;background:#059669;color:#fff;font-size:15px;font-weight:700;cursor:pointer;">確認提交</button>';
-  h+='</div></div>';
+  h+='</div>';   // 捲動區結束
+  h+='<div style="padding:12px 20px 16px;border-top:1px solid #e2e8f0;background:#fff;flex-shrink:0;"><button onclick="submitAuditForm()" style="width:100%;padding:14px;border:none;border-radius:14px;background:#059669;color:#fff;font-size:15px;font-weight:700;cursor:pointer;">確認提交</button></div>';   // 確認提交：固定在視窗最下方
+  h+='</div>';
   ov.innerHTML=h;
   auditFillDoctors();
 }

@@ -137,7 +137,7 @@ function colChart(sheetName,q,lblRow,valRow,col0){
 // 年 × 季 的群組長條圖（二～五）
 function matrixChart(sheetName,m,hdrRow,r0,col0,fmt){
   var Q=qs(sheetName)+'!',cats=['Q1','Q2','Q3','Q4'],sers=m.rows.map(function(row,i){
-    var rr=r0+i;return barSer(i,Q+A(col0-1,rr,1),row.year+'年',Q+A(col0,hdrRow,1)+':'+A(col0+3,hdrRow,1),cats,Q+A(col0,rr,1)+':'+A(col0+3,rr,1),row.v,YCOL[i%YCOL.length],fmt);}).join('');
+    var rr=r0+i;return barSer(i,Q+A(col0-1,rr,1),row.year+'年',Q+A(col0,hdrRow,1)+':'+A(col0+3,hdrRow,1),cats,Q+A(col0,rr,1)+':'+A(col0+3,rr,1),row.v,YCOL[(((row.year-110)%YCOL.length)+YCOL.length)%YCOL.length],fmt);}).join('');
   var inner='<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/>'+sers+'<c:gapWidth val="150"/><c:axId val="6001"/><c:axId val="6002"/></c:barChart>'
    +ax('cat',6001,6002,'b',{})+ax('val',6002,6001,'l',{grid:'BFBFBF',fmt:fmt==='0.0%'?'0%':'0',min:0,max:fmt==='0.0%'?1:null,title:fmt==='0.0%'?'百分比':'人數'})+dTable();
   return wrapChart(inner,{title:m.ct});}
