@@ -261,3 +261,7 @@ html.kb #login-screen .login-icon{display:none}
 .stats-grid{display:flex;flex-wrap:wrap;justify-content:center;gap:16px;max-width:660px;margin:0 auto;}
 .stats-grid>div{flex:0 0 200px;box-sizing:border-box;}
 @media (max-width:560px){.stats-grid>div{flex:0 0 calc(50% - 8px);}}
+
+/* 今辦明出查核表彈窗開啟時：底下頁面凍結（iOS 另外靠 touchmove 擋） */
+html.aud-lock,html.aud-lock body{overflow:hidden;overscroll-behavior:none;}
+#auditFormOverlay input[type=date],#auditFormOverlay input[type=time]{display:block;min-width:0;max-width:100%;-webkit-appearance:none;appearance:none;height:42px;}
