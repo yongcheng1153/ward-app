@@ -256,3 +256,8 @@ html.kb #login-screen{min-height:var(--vvh);align-items:flex-start;padding-top:1
 html.kb #login-screen .login-card{padding:20px 24px}
 html.kb #login-screen .login-icon{display:none}
 @media (max-width:520px){.login-card{width:calc(100vw - 32px);max-width:360px;padding:36px 24px}}
+
+/* 報表形成專區首頁：方格置中（水平＋垂直） */
+.stats-grid{display:flex;flex-wrap:wrap;justify-content:center;gap:16px;max-width:660px;margin:0 auto;}
+.stats-grid>div{flex:0 0 200px;box-sizing:border-box;}
+@media (max-width:560px){.stats-grid>div{flex:0 0 calc(50% - 8px);}}
