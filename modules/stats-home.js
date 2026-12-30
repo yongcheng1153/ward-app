@@ -5,15 +5,17 @@ function showStatsDetail(tab){
   currentStatsTab=tab;
   document.getElementById('stats-home').style.display='none';
   document.getElementById('stats-detail').style.display='block';
-  var titles={restraint:'🔗 約束一覽表',wound:'🩹 壓瘡統計表',nodc:'📋 非今辦明出表',audit:'📋 今辦明出查核表'};
+  var titles={restraint:'🔗 約束一覽表',wound:'🩹 壓瘡統計表',nodc:'📋 非今辦明出表',audit:'📋 今辦明出查核表',sat:'📈 成大滿意度調查'};
   document.getElementById('stats-detail-title').textContent=titles[tab]||'';
   if(tab==='restraint') renderRestraintReport();
   else if(tab==='nodc') renderNodcReport();
   else if(tab==='wound') renderWoundReport();
   else if(tab==='audit') renderAuditReport();
+  else if(tab==='sat') renderSatReport();
   else document.getElementById('stats-content').innerHTML='<div style="padding:40px;text-align:center;color:var(--text-muted);"><div style="font-size:40px;margin-bottom:12px;">🚧</div><div style="font-size:16px;font-weight:700;">待建立</div></div>';
 }
 function backToStatsHome(){
+  if(typeof satFlush==='function')satFlush();
   renderReportStatusLabels();
   document.getElementById('stats-home').style.display='block';
   document.getElementById('stats-detail').style.display='none';
