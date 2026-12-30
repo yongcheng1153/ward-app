@@ -154,14 +154,36 @@ function openAuditForm(id){
     ov.id='auditFormOverlay';
     ov.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:800;display:flex;align-items:center;justify-content:center;padding:16px;';
     ov.addEventListener('click',function(e){if(e.target===ov)closeAuditForm();});
+    auditBindGuards(ov);
     document.body.appendChild(ov);
   }
   ov.style.display='flex';
+  document.documentElement.classList.add('aud-lock');   // 彈窗開啟時底下頁面凍結
   renderAuditForm();
+}
+/* 彈窗只允許「彈窗內部」上下捲動：底下頁面不跟著動、不左右晃（手機 iOS 要靠 touchmove 擋，CSS 擋不住） */
+function auditBindGuards(ov){
+  var ty=0,tx=0;
+  ov.addEventListener('touchstart',function(e){var t=e.touches[0];ty=t.clientY;tx=t.clientX;},{passive:true});
+  ov.addEventListener('touchmove',function(e){
+    var sc=e.target.closest?e.target.closest('[data-aud-scroll]'):null;
+    if(!sc){e.preventDefault();return;}                         // 灰色背景／標題／底部按鈕列：不捲動
+    var t=e.touches[0],dy=t.clientY-ty,dx=t.clientX-tx;
+    if(Math.abs(dx)>Math.abs(dy)){e.preventDefault();return;}   // 橫向滑動一律擋掉
+    var atTop=sc.scrollTop<=0,atBot=sc.scrollTop+sc.clientHeight>=sc.scrollHeight-1;
+    if((atTop&&dy>0)||(atBot&&dy<0))e.preventDefault();         // 捲到頂／底後不要把捲動傳給底下頁面
+  },{passive:false});
+  ov.addEventListener('wheel',function(e){
+    var sc=e.target.closest?e.target.closest('[data-aud-scroll]'):null;
+    if(!sc){e.preventDefault();return;}
+    var atTop=sc.scrollTop<=0,atBot=sc.scrollTop+sc.clientHeight>=sc.scrollHeight-1;
+    if((atTop&&e.deltaY<0)||(atBot&&e.deltaY>0))e.preventDefault();
+  },{passive:false});
 }
 function closeAuditForm(){
   var ov=document.getElementById('auditFormOverlay');
   if(ov)ov.style.display='none';
+  document.documentElement.classList.remove('aud-lock');
 }
 function _auditOptBtn(on){
   return 'width:34px;height:34px;border-radius:8px;border:none;cursor:pointer;font-size:14px;font-weight:700;'+(on?'background:#059669;color:#fff;':'background:transparent;color:#cbd5e1;');
@@ -169,12 +191,12 @@ function _auditOptBtn(on){
 function renderAuditForm(){
   var f=_auditForm, ov=document.getElementById('auditFormOverlay');
   if(!ov)return;
-  var inp='width:100%;box-sizing:border-box;background:#f8fafc;border:1px solid var(--border);border-radius:10px;padding:10px 12px;font-size:14px;';
+  var inp='width:100%;min-width:0;max-width:100%;box-sizing:border-box;background:#f8fafc;border:1px solid var(--border);border-radius:10px;padding:10px 12px;font-size:14px;';
   var lab='display:block;font-size:13px;font-weight:700;color:#334155;margin-bottom:6px;';
-  var h='<div style="background:#fff;width:min(460px,100%);max-height:90vh;border-radius:18px;box-shadow:0 12px 40px rgba(0,0,0,.25);display:flex;flex-direction:column;overflow:hidden;">';
+  var h='<div style="background:#fff;width:min(460px,100%);max-width:100%;box-sizing:border-box;max-height:90vh;max-height:calc(100dvh - 32px);border-radius:18px;box-shadow:0 12px 40px rgba(0,0,0,.25);display:flex;flex-direction:column;overflow:hidden;">';
   h+='<div style="padding:16px 20px;border-bottom:1px solid #e2e8f0;display:flex;align-items:center;justify-content:space-between;"><div style="font-size:18px;font-weight:800;color:#1e293b;">'+(_auditEditId?'修改紀錄':'新增紀錄')+'</div>'
     +'<button onclick="closeAuditForm()" style="border:none;background:#f1f5f9;color:#64748b;width:32px;height:32px;border-radius:50%;cursor:pointer;font-size:16px;">✕</button></div>';
-  h+='<div style="padding:18px 20px;overflow-y:auto;flex:1 1 auto;min-height:0;">';
+  h+='<div data-aud-scroll="1" style="padding:18px 20px;overflow-y:auto;overflow-x:hidden;flex:1 1 auto;min-height:0;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;">';
   // 科別
   h+='<label style="'+lab+'">科別</label><select id="auditDept" onchange="auditDeptChange(this.value)" style="'+inp+'margin-bottom:14px;"><option value="">請選擇科別</option>';
   auditDeptList(f.department).forEach(function(d){h+='<option value="'+escAttr(d)+'"'+(f.department===d?' selected':'')+'>'+esc(d)+'</option>';});
@@ -182,9 +204,9 @@ function renderAuditForm(){
   // 醫師
   h+='<label style="'+lab+'">醫師</label><select id="auditDoctor" onchange="_auditForm.doctor_name=this.value" style="'+inp+'"></select><div id="auditDoctorHint" style="display:none;font-size:12px;color:#b45309;margin-top:4px;">此科別尚未設定醫師，請先到「設定」的科別與醫師管理新增</div><div style="height:14px;"></div>';
   // 日期＋離院時間
-  h+='<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px;">';
-  h+='<div><label style="'+lab+'">預計出院</label><input type="date" value="'+escAttr(f.discharge_date)+'" onchange="_auditForm.discharge_date=this.value" style="'+inp+'"></div>';
-  h+='<div><label style="'+lab+'">離院時間</label><input type="time" id="auditLeave" value="'+escAttr(f.leave_time)+'" onchange="auditSetLeave(this.value)" style="'+inp+'"><div style="display:flex;gap:6px;margin-top:6px;">';
+  h+='<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;margin-bottom:14px;">';
+  h+='<div style="min-width:0;"><label style="'+lab+'">預計出院</label><input type="date" value="'+escAttr(f.discharge_date)+'" onchange="_auditForm.discharge_date=this.value" style="'+inp+'"></div>';
+  h+='<div style="min-width:0;"><label style="'+lab+'">離院時間</label><input type="time" id="auditLeave" value="'+escAttr(f.leave_time)+'" onchange="auditSetLeave(this.value)" style="'+inp+'"><div style="display:flex;gap:6px;margin-top:6px;">';
   ['10:00','10:30','11:00'].forEach(function(t){
     h+='<button type="button" data-t="'+t+'" onclick="auditSetLeave(\''+t+'\')" style="font-size:11px;padding:3px 8px;border-radius:6px;cursor:pointer;'+(f.leave_time===t?'background:#d1fae5;border:1px solid #10b981;color:#047857;font-weight:700;':'background:#fff;border:1px solid #e2e8f0;color:#64748b;')+'">'+t+'</button>';
   });
