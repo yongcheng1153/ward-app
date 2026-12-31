@@ -60,6 +60,7 @@ function prPrintCss(P){
    +'.prs col.q{width:'+P.qtyW+'mm}.prs col.c{width:'+P.codeW+'mm}'
    +'.prs th{font-size:'+P.thSz+'pt;text-align:center;letter-spacing:.3mm}'
    +'.prs td.q{text-align:center;font-size:'+(P.qtySz*(P.markPct||100)/100)+'pt;font-weight:700;padding:0}'
+   +'.prs td.q .ckn b{font-size:.78em;font-weight:700;margin-left:-.06em}.prs td.q .ckn b.n2{font-size:.6em;margin-left:-.08em}'   // ✓＋數字：數字縮小接在 ✓ 後面，兩位數再縮小，才放得進一格
    +'.prs td.c{font-size:'+P.codeSz+'pt;text-align:left!important}'
    +'.prs td.n{font-size:'+P.nameSz+'pt;text-align:left!important}.prs td.n .fit,.prs td.c .fit{text-align:left;margin-left:0}'
    +'.prs td.stp{text-align:center;font-size:'+(P.nameSz)+'pt}'
@@ -90,6 +91,10 @@ function prColRows(c){
   return r;
 }
 function prRowCount(rows){return rows.reduce(function(n,x){return n+(x.t==='lead'?x.n:1);},0);}
+function prCellHtml(v){   // 格子內容：「✓2」（打勾＋數字）→ ✓ 加一個縮小的數字；其他照原樣
+  v=String(v==null?'':v);var m=/^✓(\d+)$/.exec(v);
+  return m?'<span class="ckn">✓<b'+(m[1].length>1?' class="n2"':'')+'>'+m[1]+'</b></span>':prE2(v);
+}
 function prE2(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
 function prSheetBlank(msg){return '<div class="prs"><div class="prs-bn">'+prE2(msg||'此面空白（雙面列印用，不印任何內容）')+'</div></div>';}
 function prSheetRender(o){
@@ -121,7 +126,7 @@ function prSheetInner(o){
       else if(r.t==='blank')h+='<tr><td class="q"></td><td class="q"></td><td class="c"></td><td class="n"></td></tr>';
       else{
         var it=r.it;
-        h+='<tr>'+(it.stop?'<td class="q stp" colspan="2">停用</td>':'<td class="q">'+prE2((o.t1||{})[it.id]||'')+'</td><td class="q">'+prE2((o.t2||{})[it.id]||'')+'</td>')
+        h+='<tr>'+(it.stop?'<td class="q stp" colspan="2">停用</td>':'<td class="q">'+prCellHtml((o.t1||{})[it.id])+'</td><td class="q">'+prCellHtml((o.t2||{})[it.id])+'</td>')
           +'<td class="c"><span class="fit">'+prE2(it.code)+'</span></td><td class="n"><span class="fit">'+prE2(it.name)+'</span></td></tr>';
       }
     });

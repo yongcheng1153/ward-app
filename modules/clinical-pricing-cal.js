@@ -94,8 +94,8 @@ function prCalBar(){var e=document.getElementById('prCalBar');if(!e)return;var d
    +'<button class="pr-btn p" style="width:100%;height:44px" data-cact="save"'+(d||!PRC.sid?'':' disabled')+'>儲存為版本…</button>';}
 function prCalTicks(kind){var f=prForm(),t={},n=0;
   f.cols.forEach(function(c){c.groups.forEach(function(g){(g.items||[]).forEach(function(it){n++;
-    if(kind==='all')t[it.id]='✓';
-    else if(kind==='some'){if(n%7===2)t[it.id]='✓';else if(n%11===3)t[it.id]=prTally(1+n%6);}});});});return t;}
+    if(kind==='all')t[it.id]=it.cq?'✓2':'✓';   // 「打勾＋數字」的項目也印 ✓2，才看得出數字有沒有放得進格子
+    else if(kind==='some'){if(n%7===2)t[it.id]='✓';else if(n%11===3)t[it.id]=prTally(1+n%6);else if(n%13===5)t[it.id]=(n%2?'✓2':'✓12');}});});});return t;}
 function prCalPreview(){
   var pv=document.getElementById('prCalPv');if(!pv)return;
   var P=Object.assign(prPrintParams(PRC.draft),{mode:'over',grid:false}),f=prForm(),d0=prToday(),
