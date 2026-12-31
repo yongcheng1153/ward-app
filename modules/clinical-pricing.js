@@ -102,17 +102,26 @@ function prFolderOverlay(u){   // 點開資料夾：浮出面板（背景模糊�
   if(!o){PR.fd=null;return '';}
   return '<div class="pr-fdov" data-act="fd-close"><div class="pr-fdt" data-act="noop">'+prE(o.f.name||'資料夾')+'</div><div class="pr-fdp" data-act="noop"><div class="pr-fdg">'+o.cs.map(prComboBtn).join('')+'</div></div><div class="pr-fdh">點外面回到我常用</div></div>';
 }
-function prPubLinks(){try{var x=ls(PR_LINK_KEY);if(x){var a=JSON.parse(x);if(Array.isArray(a))return a;}}catch(e){}return prDefaultLinks();}
-/* 連動規則（公版 ward_pr_links）分兩種：固定計價 t:'f'（不問問題；可設「常用按鈕」chip、或「觸發項目」trig）、條件計價 t:'c'（有問題 qs）。
-   原本獨立的「常用內含」（ward_pr_common）併進固定計價：還沒存過時，編輯畫面把舊的常用按鈕當成固定計價顯示；第一次在連動規則頁存檔就一起搬過來，舊資料清成空陣列。 */
-function prLkKind(l){return l.t||((l.qs||[]).length?'c':'f');}
-function prLegacyAsLinks(){return prCommon().map(function(c){return {id:c.id,name:c.name,t:'f',chip:1,trig:[],qs:[],rules:(c.items||[]).map(function(i){return {item:i,qty:'auto'};})};});}
-function prLkAll(){var a=prLegacyAsLinks().concat(prPubLinks());a.forEach(function(l){l.t=prLkKind(l);});return a;}
+/* 連動規則（公版 ward_pr_links）：每一項（例如「大量」「抽痰」）自己有兩塊——
+   固定計價 fixed＝[{item,qty}]：不用詢問，選了就直接計價；條件計價 qs（問題）＋rules（依答案帶出的其他耗材）。
+   啟動方式兩種可並用：chip:1＝病人頁「常用」那排出現按鈕（點一下把固定計價的項目列入常規）；trig（觸發項目）＝計價頁第一次記到它就自動啟動（tr:1 是畫面上「觸發項目」核取方塊）。
+   原本獨立的「常用內含」（ward_pr_common）併進來：還沒存過時，編輯畫面把舊的常用按鈕當成項目顯示；第一次在連動規則頁存檔就一起搬過來，舊資料清成空陣列。
+   舊格式（沒有 fixed）：沒有問題的規則整批當固定計價、有問題的當條件計價（prLkNorm）。 */
+function prLkNorm(l){
+  l.trig=l.trig||[];l.qs=l.qs||[];l.rules=l.rules||[];
+  if(!l.fixed){if(l.t==='c'||l.qs.length)l.fixed=[];else{l.fixed=l.rules;l.rules=[];}}
+  delete l.t;
+  if(l.trig.length)l.tr=1;
+  return l;
+}
+function prPubLinks(){var a=null;try{var x=ls(PR_LINK_KEY);if(x){var p=JSON.parse(x);if(Array.isArray(p))a=p;}}catch(e){}return (a||prDefaultLinks()).map(prLkNorm);}
+function prLegacyAsLinks(){return prCommon().map(function(c){return {id:c.id,name:c.name,chip:1,trig:[],qs:[],rules:[],fixed:(c.items||[]).map(function(i){return {item:i,qty:'auto'};})};});}
+function prLkAll(){return prLegacyAsLinks().concat(prPubLinks());}
 function prLkSaveAll(a){lsSet(PR_LINK_KEY,JSON.stringify(a));lsSet(PR_COMMON_KEY,'[]');}
-function prChips(){return prLkAll().filter(function(l){return l.t==='f'&&l.chip;});}   // 病人頁「常用」那排的按鈕
-function prChipItems(c){   // 這顆常用按鈕要列入常規的項目：[{id,qty}]（同一項只算一次，已刪除的項目略過）
+function prChips(){return prLkAll().filter(function(l){return l.chip&&(l.fixed||[]).length;});}   // 病人頁「常用」那排的按鈕（要有固定計價的項目才會出現）
+function prChipItems(c){   // 這顆常用按鈕要列入常規的項目：[{id,qty}]（同一項只算一次，已刪除的項目、還沒填數量的略過）
   var ix=prIdx().by,seen={},out=[];
-  (c.rules||[]).forEach(function(r){if(!r.item||!ix[r.item]||seen[r.item])return;seen[r.item]=1;out.push({id:r.item,qty:r.qty});});
+  (c.fixed||[]).forEach(function(r){if(!r.item||!ix[r.item]||seen[r.item]||r.qty===0)return;seen[r.item]=1;out.push({id:r.item,qty:(typeof r.qty==='string'&&r.qty!=='auto')?'auto':r.qty});});
   return out;
 }
 
@@ -156,7 +165,12 @@ function prRecSet(pid,date,id,val){
     if(!Object.keys(p).length)delete d[pid];
     if(!Object.keys(d).length)delete u.rec[date];
   });
-  if(!PR._lkBusy)prLkAfter(pid,date,id,prev,(val&&(val.q>0||val.a||val.m))?val:null);   // 連動規則：觸發項目變動時同步
+  var nxt=(val&&(val.q>0||val.a||val.m))?val:null;
+  if(PR.pop&&PR.popNew&&pid===PR.pid&&date===PR.date){   // 計價視窗開著：記下這次新增（數量變多）的項目，給「常規?」用
+    var c1=(nxt&&!nxt.m)?prCnt(nxt):0,c0=(prev&&!prev.m)?prCnt(prev):0,ix=PR.popNew.indexOf(id);
+    if(c1===0){if(ix>=0)PR.popNew.splice(ix,1);}else if(c1>c0&&ix<0)PR.popNew.push(id);
+  }
+  if(!PR._lkBusy)prLkAfter(pid,date,id,prev,nxt);   // 連動規則：觸發項目變動時同步
 }
 function prSched(rt,date){
   if(rt.from&&date<rt.from)return false;
@@ -531,10 +545,10 @@ function prPopFull(){
   pop.style.display='flex';
   var s=prSnapOf(PR.pid)||{bed:'',name:''},u=prU(),oldB=document.getElementById('prPopBody'),oldY=oldB?oldB.scrollTop:0;
   // 彈出視窗（跟 A 組統計表的視窗一樣：背景變暗、置中一個視窗；背景那頁維持不動，操作完按「完成」回到原位）
-  var h='<div class="pr-pbox" role="dialog" aria-label="計價"><div class="pr-pophd"><div class="pr-title"><b>🧾 計價</b><small>床 '+prE(s.bed)+'　'+prE(s.name)+'　'+prE(prMDW(PR.date))+'</small></div><button class="pr-pclose" data-act="pop-close" aria-label="關閉">✕</button></div>';
+  var h='<div class="pr-pbox'+(PR.act?' fit':'')+'" role="dialog" aria-label="計價"><div class="pr-pophd"><div class="pr-title"><b>🧾 計價</b><small>床 '+prE(s.bed)+'　'+prE(s.name)+'　'+prE(prMDW(PR.date))+'</small></div><button class="pr-pclose" data-act="pop-close" aria-label="關閉">✕</button></div>';
   if(PR.act)h+='<div class="pr-popbody" id="prPopBody">'+prWizard(u)+'</div>';
   else h+='<div class="pr-popbody" id="prPopBody"><div class="pr-search"><input type="text" id="prQ" placeholder="搜尋項目名稱或代碼" value="'+prE(PR.q)+'" autocomplete="off"></div><div id="prRes">'+prBillRes(u)+'</div></div>';
-  h+='<div class="pr-popft"><span class="pr-pfhint">'+(PR.act?'回答完問題會帶出建議項目，確認後才加入':'按 ＋ ／ ✓ 記一筆，背景頁面會同步更新')+'</span><button class="pr-btn p" data-act="pop-close">完成</button></div></div>';
+  h+='<div class="pr-popft"><span class="pr-pfhint">'+(PR.act?'回答完問題會帶出建議項目，確認後才加入':'按 ＋ ／ ✓ 記一筆，背景頁面會同步更新')+'</span><div class="pr-pfr"><button type="button" class="pr-sw'+(PR.popRt?' on':'')+'" id="prPopRtSw" role="switch" aria-checked="'+(PR.popRt?'true':'false')+'" data-act="pop-rt" title="開啟後，按「完成」會確認常規頻率，把這次新增的項目納入常規"><i></i><span>常規?</span></button><button class="pr-btn p" data-act="pop-done">完成</button></div></div></div>';
   if(!PR.act&&PR.fd)h=h.slice(0,-6)+prFolderOverlay(u)+'</div>';   // 資料夾面板放在視窗（pr-pbox）裡面
   if(!PR.act&&PR.fd)pop.setAttribute('data-act','fd-close');else pop.removeAttribute('data-act');   // 資料夾打開時，點視窗外的暗處也能關
   pop.innerHTML=h;
@@ -664,10 +678,15 @@ function prLkApply(pd,link,out){   // 把規則帶出的項目寫進紀錄；回
   }
   return names;
 }
-function prLkStart(pd){
-  var ls0=prPubLinks().filter(function(l){return (l.trig||[]).indexOf(pd.id)>=0&&(l.rules||[]).length;});
-  if(!ls0.length)return;
-  PR.lkq=ls0.map(function(l){return {pd:pd,link:l};});prLkNext();
+function prLkStart(pd){   // 每一項規則先處理固定計價（不問，直接加），再處理條件計價（跳問題）
+  var q=[];
+  prPubLinks().forEach(function(l){
+    if((l.trig||[]).indexOf(pd.id)<0)return;
+    if((l.fixed||[]).length)q.push({pd:pd,link:{id:l.id,name:l.name,qs:[],rules:l.fixed,confirm:l.confirm}});
+    if((l.rules||[]).length)q.push({pd:pd,link:{id:l.id,name:l.name,qs:l.qs||[],rules:l.rules}});
+  });
+  if(!q.length)return;
+  PR.lkq=q;prLkNext();
 }
 function prLkNext(){
   var n=PR.lkq&&PR.lkq.shift();
@@ -702,6 +721,44 @@ function prLkToast(names){
 function prWzS(act){return act.charAt(0)==='l'?PR.lk.A:PR.act;}   // 取得目前的問答狀態（wz＝組合、lk＝連動）
 function prWzDraw(act){if(act.charAt(0)==='l')prLkRender();else prPopFull();}
 
+/* —— 計價視窗「常規?」：把這次新增的項目一起納入常規（共用同一個頻率） —— */
+function prRtSpec(id,r){   // 今天這筆記錄 → 常規要怎麼記（✓＋數字／每日數量／上處置）
+  var n=prCnt(r);
+  if(prCq(id))return {k:'auto',q:Math.max(1,n),txt:'✓'+Math.max(1,n)};
+  if(r&&r.q>0&&!r.a)return {k:'qty',q:r.q,txt:'每日 ×'+r.q};
+  return {k:'auto',q:1,txt:'上處置 ✓'};
+}
+function prPopRtCands(){   // 這次新增、現在還有記、而且還不在常規裡的項目
+  var u=prU(),rec=prRecOf(u,PR.pid,PR.date),have={},list=[],had=false;
+  prRt(u,PR.pid).forEach(function(r){have[r.id]=1;});
+  (PR.popNew||[]).forEach(function(id){
+    var r=rec[id];if(!r||r.m||!(prCnt(r)>0)||!prIdx().by[id])return;
+    if(have[id]){had=true;return;}
+    var sp=prRtSpec(id,r);list.push({id:id,on:true,k:sp.k,q:sp.q,txt:sp.txt});
+  });
+  return {list:list,had:had};
+}
+function prOpenRtBatch(list){
+  PR.m={batch:list,from:PR.date,until:'',freq:'daily',every:2,dows:[],exists:false};
+  prRenderModal();
+}
+function prMSaveBatch(){
+  prMRead();var m=PR.m,on=m.batch.filter(function(x){return x.on;});
+  if(!on.length){prToast('請至少選一個項目');return;}
+  if(m.freq==='dows'&&!m.dows.length){prToast('請選至少一個星期');return;}
+  if(m.until&&m.until<m.from){prToast('截止日不能早於開始日');return;}
+  prUpd(function(u){
+    var p=u.pts[PR.pid]=u.pts[PR.pid]||{rt:[]};p.rt=p.rt||[];
+    on.forEach(function(x){
+      var rt={id:x.id,k:x.k,from:m.from};
+      if(x.k==='qty'||prCq(x.id))rt.q=x.q;if(m.until)rt.until=m.until;
+      if(m.freq==='every')rt.every=m.every;if(m.freq==='dows')rt.dows=m.dows.slice();
+      p.rt=p.rt.filter(function(r){return r.id!==x.id;});p.rt.push(rt);
+    });
+  });
+  PR.m=null;PR.pop=false;PR.act=null;PR.fd=null;PR.popNew=null;
+  prToast('已納入常規：'+on.length+' 項');prKeep();prRender();
+}
 /* —— 常規編輯（上處置／每日數量） —— */
 function prOpenRt(id){
   var u=prU(),ex=prRt(u,PR.pid).filter(function(r){return r.id===id;})[0];
@@ -710,20 +767,31 @@ function prOpenRt(id){
   if(prCq(id))PR.m.k='auto';   // 打勾＋數字的項目沒有「每日記數量」這個類型
   prRenderModal();
 }
+function prMFreqHtml(m){   // 頻率＋開始日＋截止日（單一項目的常規視窗、批次納入常規共用）
+  var h='<div class="pr-lb">頻率</div><div class="pr-seg"><button data-act="m-f" data-v="daily" class="'+(m.freq==='daily'?'on':'')+'">每天</button><button data-act="m-f" data-v="every" class="'+(m.freq==='every'?'on':'')+'">每 N 天</button><button data-act="m-f" data-v="dows" class="'+(m.freq==='dows'?'on':'')+'">指定星期</button></div>';
+  if(m.freq==='every')h+='<div class="pr-lb">每幾天一次（從開始日算起）</div><input type="number" inputmode="numeric" class="pr-in" id="prMe" value="'+m.every+'" min="2">';
+  if(m.freq==='dows')h+='<div class="pr-dows">'+[1,2,3,4,5,6,0].map(function(d){return '<button data-act="m-dow" data-d="'+d+'" class="'+(m.dows.indexOf(d)>=0?'on':'')+'">'+PR_DN[d]+'</button>';}).join('')+'</div>';
+  return h+'<div class="pr-lb">開始日</div><button class="pr-dtb" data-act="m-date" data-w="from"><span>'+prE(prMDW(m.from))+'　'+prE(m.from)+'</span><i>📅</i></button>'
+    +'<div class="pr-lb">截止日（沒有就留空，會一直出現）</div><button class="pr-dtb'+(m.until?'':' empty')+'" data-act="m-date" data-w="until"><span>'+(m.until?prE(prMDW(m.until))+'　'+prE(m.until):'沒有截止日')+'</span><i>📅</i></button>';
+}
 function prRenderModal(){
   var box=document.getElementById('prModal');if(!box)return;
   var m=PR.m;if(!m){box.innerHTML='';return;}
+  if(m.batch){   // 計價視窗按「完成」且「常規?」開著：確認要納入常規的項目與頻率
+    var nOn=m.batch.filter(function(x){return x.on;}).length;
+    box.innerHTML='<div class="pr-mask"></div><div class="pr-sheet" role="dialog" aria-label="納入常規"><div class="pr-sh"><div class="pr-title"><b>📅 納入常規</b><small>確認這次新增的項目與頻率</small></div><button class="pr-pclose" data-act="m-close" aria-label="關閉">✕</button></div><div class="pr-sb">'
+      +'<div class="pr-lb" style="margin-top:2px">要納入常規的項目</div>'+m.batch.map(function(x,i){var it=prIdx().by[x.id]||{name:'（已刪除）'};return '<button class="pr-bi'+(x.on?' on':'')+'" data-act="m-bi" data-i="'+i+'"><span class="ck">'+(x.on?'☑':'☐')+'</span><span>'+prE(it.name)+'</span><small>'+prE(x.txt)+'</small></button>';}).join('')
+      +prMFreqHtml(m)
+      +'</div><div class="pr-sf"><button class="pr-btn" style="height:44px" data-act="m-close">取消</button><button class="pr-btn p" style="flex:1;height:44px" data-act="m-save">納入常規（'+nOn+' 項）</button></div></div>';
+    return;
+  }
   var it=prIdx().by[m.id]||{name:'（已刪除）',code:''};
   var h='<div class="pr-mask"></div><div class="pr-sheet" role="dialog" aria-label="常規"><div class="pr-sh"><div class="pr-title"><b>📅 常規</b><small>每天自動出現在核對清單</small></div><button class="pr-pclose" data-act="m-close" aria-label="關閉">✕</button></div><div class="pr-sb">'
     +'<div class="pr-ql" style="margin:4px 0 10px;font-size:16px">'+prE(it.name)+'<small style="display:block;font-weight:500;color:#94a3b8">'+prE(it.code)+'</small></div>'
     +(it.cq?'<div class="pr-lb">類型</div><div class="pr-hint" style="margin:0 0 4px">上處置：每天打 ✓，旁邊再寫一個數字（這個項目設定為「勾＋數字」）。</div>'
       :'<div class="pr-lb">類型</div><div class="pr-seg"><button data-act="m-k" data-v="auto" class="'+(m.k==='auto'?'on':'')+'">上處置（每日打 ✓）</button><button data-act="m-k" data-v="qty" class="'+(m.k==='qty'?'on':'')+'">每日記數量</button></div>');
   if(m.k==='qty'||it.cq)h+='<div class="pr-lb">'+(it.cq?'每天 ✓ 旁邊的數字':'每天數量')+'</div><input type="number" inputmode="numeric" class="pr-in" id="prMq" value="'+m.q+'" min="1">';
-  h+='<div class="pr-lb">頻率</div><div class="pr-seg"><button data-act="m-f" data-v="daily" class="'+(m.freq==='daily'?'on':'')+'">每天</button><button data-act="m-f" data-v="every" class="'+(m.freq==='every'?'on':'')+'">每 N 天</button><button data-act="m-f" data-v="dows" class="'+(m.freq==='dows'?'on':'')+'">指定星期</button></div>';
-  if(m.freq==='every')h+='<div class="pr-lb">每幾天一次（從開始日算起）</div><input type="number" inputmode="numeric" class="pr-in" id="prMe" value="'+m.every+'" min="2">';
-  if(m.freq==='dows')h+='<div class="pr-dows">'+[1,2,3,4,5,6,0].map(function(d){return '<button data-act="m-dow" data-d="'+d+'" class="'+(m.dows.indexOf(d)>=0?'on':'')+'">'+PR_DN[d]+'</button>';}).join('')+'</div>';
-  h+='<div class="pr-lb">開始日</div><button class="pr-dtb" data-act="m-date" data-w="from"><span>'+prE(prMDW(m.from))+'　'+prE(m.from)+'</span><i>📅</i></button>'
-    +'<div class="pr-lb">截止日（沒有就留空，會一直每天出現）</div><button class="pr-dtb'+(m.until?'':' empty')+'" data-act="m-date" data-w="until"><span>'+(m.until?prE(prMDW(m.until))+'　'+prE(m.until):'沒有截止日')+'</span><i>📅</i></button>'
+  h+=prMFreqHtml(m)
     +'</div><div class="pr-sf">'+(m.exists?'<button class="pr-btn" style="color:#dc2626;height:44px" data-act="m-del">移除常規</button>':'')+'<button class="pr-btn" style="height:44px" data-act="m-close">取消</button><button class="pr-btn p" style="flex:1;height:44px" data-act="m-save">儲存</button></div></div>';
   box.innerHTML=h;
 }
@@ -733,6 +801,7 @@ function prMRead(){
   if(g('prMe')!==null)m.every=Math.max(2,+g('prMe')||2);
 }
 function prMSave(){
+  if(PR.m&&PR.m.batch){prMSaveBatch();return;}
   prMRead();var m=PR.m;
   if(m.freq==='dows'&&!m.dows.length){prToast('請選至少一個星期');return;}
   if(m.until&&m.until<m.from){prToast('截止日不能早於開始日');return;}
@@ -943,8 +1012,18 @@ function prOnClick(e){
     case 'm-date':prMRead();prDpOpen(ds.w,ds.w==='from'?PR.m.from:PR.m.until,ds.w==='until');break;
     case 'pt':PR.pid=ds.k;PR.screen='p';PR.act=null;PR.q='';prRender();break;
     case 'pprev':case 'pnext':{var ml=prMineList(prU()),i=ml.indexOf(PR.pid)+(act==='pnext'?1:-1);if(ml[i]){PR.pid=ml[i];prRender();var bd=document.getElementById('prBody');if(bd)bd.scrollTop=0;}break;}
-    case 'pop':PR.pop=true;PR.act=null;PR.fd=null;PR.q='';prPopFull();try{if(window.matchMedia&&matchMedia('(pointer:fine)').matches){var qi=document.getElementById('prQ');if(qi)qi.focus({preventScroll:true});}}catch(_){}break;
-    case 'pop-close':PR.pop=false;PR.act=null;PR.fd=null;prKeep();prRender();break;
+    case 'pop':PR.pop=true;PR.act=null;PR.fd=null;PR.q='';PR.popRt=false;PR.popNew=[];prPopFull();try{if(window.matchMedia&&matchMedia('(pointer:fine)').matches){var qi=document.getElementById('prQ');if(qi)qi.focus({preventScroll:true});}}catch(_){}break;
+    case 'pop-close':PR.pop=false;PR.act=null;PR.fd=null;PR.popNew=null;prKeep();prRender();break;
+    case 'pop-rt':{PR.popRt=!PR.popRt;var sw=document.getElementById('prPopRtSw');if(sw){sw.classList.toggle('on',!!PR.popRt);sw.setAttribute('aria-checked',PR.popRt?'true':'false');}break;}
+    case 'pop-done':{   // 完成：「常規?」開著 → 先確認這次新增的項目要用什麼頻率納入常規
+      if(PR.popRt){
+        var cd=prPopRtCands();
+        if(cd.list.length){prOpenRtBatch(cd.list);break;}
+        prToast(cd.had?'這次新增的項目都已經在常規裡':'這次沒有新增項目，沒有東西可納入常規');
+      }
+      PR.pop=false;PR.act=null;PR.fd=null;PR.popNew=null;prKeep();prRender();break;
+    }
+    case 'm-bi':{prMRead();var bi=PR.m&&PR.m.batch&&PR.m.batch[+ds.i];if(bi)bi.on=!bi.on;prRenderModal();break;}
     case 'gtoggle':{var g=ds.g;PR.open[g]=(g==='fav'||g==='prep')?(PR.open[g]===false):!PR.open[g];prPopRes();break;}
     case 'p':case 'm':case 'auto':case 'pin':
       if(row&&prRowClick(act,row.dataset.id,prDateOf(a))!==false)prAfterRow();break;
@@ -978,7 +1057,7 @@ function prOnClick(e){
       var cm=prChips().filter(function(x){return x.id===ds.id;})[0];if(!cm)break;
       var its=prChipItems(cm),have={},ids=its.map(function(i){return i.id;});prRt(prU(),PR.pid).forEach(function(r){have[r.id]=1;});
       var missing=its.filter(function(i){return !have[i.id];});
-      if(!its.length){prToast('「'+cm.name+'」還沒有項目（系統管理 → 連動規則 → 固定計價）');break;}
+      if(!its.length){prToast('「'+cm.name+'」還沒有項目（系統管理 → 連動規則）');break;}
       if(missing.length){prAddRt(missing);prToast('已列入 '+missing.length+' 項常規');}
       else if(confirm('「'+cm.name+'」的 '+its.length+' 項常規都已列入。要從這位病人移除它們嗎？')){prUpd(function(u){var p=u.pts[PR.pid];if(p)p.rt=(p.rt||[]).filter(function(r){return ids.indexOf(r.id)<0;});});}
       prKeep();prRender();break;}

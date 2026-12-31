@@ -264,8 +264,42 @@ span.pr-cal{border:none;background:none;margin:0}
 .pr-cmpwip b{font-size:18px;color:#0f172a}.pr-cmpwip span{font-size:13px;color:#64748b;max-width:420px;line-height:1.5}
 .pr-cmpic{font-size:34px;line-height:1}.pr-cmpwip .pr-btn{margin-top:10px;height:38px;padding:0 18px}
 
-/* 連動規則頁：固定計價／條件計價 兩區 */
-.pr-lksec{margin:14px 0 4px;padding:10px 10px 12px;border:1.5px solid #e2e8f0;border-radius:14px;background:#fff}
-.pr-lkh{font-size:15px;font-weight:800;color:#0f172a;margin:0 2px 8px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
-.pr-lkh small{font-weight:500;color:#64748b;font-size:12px}
+/* 連動規則頁：每一項＝標題列（常用按鈕／觸發項目核取方塊）＋固定計價＋條件計價 */
 .pr-rcq{display:inline-flex!important;flex-direction:row!important;align-items:center;gap:4px;white-space:nowrap;margin-left:8px;font-size:13px}
+
+.pr-hk{display:flex;gap:12px;align-items:center;white-space:nowrap;margin:0 6px 0 4px}
+.pr-hk .pr-ck2{font-size:12.5px;color:#334155;gap:4px;cursor:pointer;font-weight:600}
+.pr-hk input{margin:0;cursor:pointer}
+.pr-lkh2{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap;margin:14px 0 6px;padding-top:10px;border-top:1px dashed #cbd5e1;font-size:14px;color:#0f172a}
+.pr-lkh2 small{font-size:12px;font-weight:500;color:#64748b}
+.pr-lkw{color:#b45309;background:#fffbeb;border-radius:8px;padding:6px 10px;margin:6px 0}
+.pr-lrow{padding:8px 10px}
+.pr-lr1{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
+.pr-lr1 label{display:flex;flex-direction:column;gap:2px;font-size:12px;color:#64748b}
+.pr-lr1 .pr-lri{flex:0 1 44%;min-width:190px}
+.pr-lr1 .pr-lri .pr-pickbtn{flex:none;width:100%}
+.pr-lr1 .pr-lnum{width:76px}
+.pr-lr1 select.pr-cs{min-width:96px;max-width:190px}
+.pr-lr1 .pr-x{margin-left:auto}
+.pr-lr1 .pr-cqt{align-self:center;font-size:11.5px;font-weight:700;color:#0e7490;background:#ecfeff;border:1px solid #a5f3fc;border-radius:6px;padding:2px 6px;white-space:nowrap}
+.pr-cap{font-size:12px;color:#64748b}
+.pr-lnum.bad{border-color:#dc2626;background:#fef2f2;outline-color:#dc2626}
+.pr-lbad{color:#b91c1c;font-size:12px;margin-top:5px}
+.pr-edmsg{position:fixed;left:50%;bottom:72px;transform:translate(-50%,12px);background:#1e293b;color:#fff;font-size:14px;padding:10px 16px;border-radius:12px;z-index:100000;opacity:0;pointer-events:none;transition:.2s;max-width:88vw;text-align:center}
+.pr-edmsg.show{opacity:1;transform:translate(-50%,0)}
+
+/* 計價視窗：條件選擇（組合問答）時，高度跟著內容；底部「常規?」開關 */
+.pr-pbox.fit{height:auto;max-height:92%}
+.pr-pbox.fit .pr-popbody{flex:1 1 auto;min-height:0}
+@media(max-width:600px){.pr-pbox.fit{height:auto;max-height:96%}}
+.pr-pfr{display:flex;align-items:center;gap:14px;margin-left:auto}
+.pr-sw{display:inline-flex;align-items:center;gap:8px;border:none;background:none;padding:4px 2px;font-size:15px;font-weight:800;color:#334155;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.pr-sw i{position:relative;width:48px;height:29px;border-radius:15px;background:#cbd5e1;transition:background .2s;flex:none}
+.pr-sw i::after{content:'';position:absolute;left:2px;top:2px;width:25px;height:25px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.3);transition:transform .2s}
+.pr-sw.on i{background:#0e7490}
+.pr-sw.on i::after{transform:translateX(19px)}
+.pr-bi{display:flex;width:100%;align-items:center;gap:10px;text-align:left;padding:10px 12px;margin-bottom:6px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;font-size:15px;font-weight:700;color:#0f172a;cursor:pointer}
+.pr-bi .ck{font-size:20px;line-height:1;color:#94a3b8}
+.pr-bi.on{border-color:#67e8f9;background:#ecfeff}
+.pr-bi.on .ck{color:#0e7490}
+.pr-bi small{margin-left:auto;font-size:12px;font-weight:600;color:#64748b;white-space:nowrap}

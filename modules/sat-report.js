@@ -169,7 +169,7 @@ function satPick(){satFlush();_satView='pick';satRender();window.scrollTo(0,0);}
 /* ══════ 匯出 ══════ */
 function satLoadZip(cb){
   if(window.JSZip)return cb();
-  var s=document.createElement('script');s.src='vendor/jszip.min.js?v=21';
+  var s=document.createElement('script');s.src='vendor/jszip.min.js?v=22';
   s.onload=cb;s.onerror=function(){alert('載入匯出元件失敗（vendor/jszip.min.js），請確認檔案已上傳並重新整理');};
   document.head.appendChild(s);}
 function satExport(){
