@@ -32,3 +32,11 @@ var PR_DEFAULT_COMBOS=[
   qs:[{id:'g',label:'針號？',type:'choice',opts:['18','20','22','24']},{id:'cap',label:'有加 Iv 注射帽嗎？',type:'yn'}],
   rules:[{item:'I1',qty:1},{item:'G30183BB',qty:1,'if':{q:'g',is:'18'}},{item:'G3019BBB',qty:1,'if':{q:'g',is:'20'}},{item:'G3019CBB',qty:1,'if':{q:'g',is:'22'}},{item:'G3019DBB',qty:1,'if':{q:'g',is:'24'}},{item:'G301AUPW',qty:1,'if':{q:'cap',is:'是'}}]}
 ];
+/* 連動規則（項目連動追問）：記到「觸發項目」時，自動追問／自動加項目。格式同組合（qs 問題、rules 規則），多一個 trig（觸發項目，寫「代碼」或「代碼|名稱關鍵字」）。
+   規則的 qty 可寫 '@qty'＝觸發項目記的數量（之後觸發項目數量增減，這個項目會跟著增減）。沒有問題（qs 空）＝直接自動加；confirm:1 ＝加入前先讓我確認。 */
+var PR_DEFAULT_LINKS=[
+ {id:'l_suction',name:'抽痰 → 抽痰包規格',trig:['47041C'],
+  qs:[{id:'k',label:'用哪種抽痰包？',type:'choice',opts:['12Fr','14Fr','沒用']}],
+  rules:[{item:'210811YP',qty:'@qty','if':{q:'k',is:'12Fr'}},{item:'210812YP',qty:'@qty','if':{q:'k',is:'14Fr'}}]},
+ {id:'l_trach',name:'氣切護理 → 自動加 Y 紗',trig:['56022C'],qs:[],rules:[{item:'1905J3GM',qty:1}]}
+];

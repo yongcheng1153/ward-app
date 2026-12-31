@@ -8,7 +8,7 @@
    資料：公版 ward_pr_form／ward_pr_combos／ward_pr_common（雲端）；個人 ward_pr_u_<名字>＝{pins,combos,sel,snap,pts:{病人鍵:{rt}},rec:{日期:{病人鍵:{項目id:{q,a,m}}}}}（雲端）。病人鍵＝病歷號（沒有病歷號用 b:床號）
    依賴：clinical.js、clinical-handover.js（使用者、負責名單、氧氣／約束狀態）、clinical-pricing-data.js */
 
-var PR_FORM_KEY='ward_pr_form',PR_COMBO_KEY='ward_pr_combos',PR_COMMON_KEY='ward_pr_common',PR_U_PREFIX='ward_pr_u_';
+var PR_FORM_KEY='ward_pr_form',PR_COMBO_KEY='ward_pr_combos',PR_COMMON_KEY='ward_pr_common',PR_U_PREFIX='ward_pr_u_',PR_LINK_KEY='ward_pr_links';
 function prClone(x){return JSON.parse(JSON.stringify(x));}
 function prE(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
 
@@ -73,27 +73,36 @@ function prDefaultStmap(){var o={};Object.keys(PR_DEFAULT_STMAP).forEach(functio
 function prPubCombos(){try{var x=ls(PR_COMBO_KEY);if(x){var a=JSON.parse(x);if(Array.isArray(a))return a;}}catch(e){}return prDefaultCombos();}
 function prDefaultCommon(){var sm=prDefaultStmap();return PR_STATUSES.map(function(s,i){return {id:'cm'+(i+1),name:s,items:sm[s]||[]};});}
 function prCommon(){try{var x=ls(PR_COMMON_KEY);if(x){var a=JSON.parse(x);if(Array.isArray(a))return a;}}catch(e){}return prDefaultCommon();}
+function prDefaultLinks(){
+  var a=prClone(PR_DEFAULT_LINKS);
+  a.forEach(function(l){l.trig=(l.trig||[]).map(prResolve).filter(Boolean);(l.rules||[]).forEach(function(r){r.item=prResolve(r.item);});});
+  return a;
+}
+function prPubLinks(){try{var x=ls(PR_LINK_KEY);if(x){var a=JSON.parse(x);if(Array.isArray(a))return a;}}catch(e){}return prDefaultLinks();}
 
 /* ───────── 使用者資料 ───────── */
 function prUKey(n){return PR_U_PREFIX+encodeURIComponent(n).replace(/\./g,'%2E');}
 function prU(){
   var n=hoUserName(),u=n?(hoGet(prUKey(n),null)||{}):{};
-  u.pins=u.pins||[];u.combos=u.combos||[];u.pts=u.pts||{};u.rec=u.rec||{};u.sel=u.sel||[];u.snap=u.snap||null;return u;
+  u.pins=u.pins||[];u.combos=u.combos||[];u.pts=u.pts||{};u.rec=u.rec||{};u.lk=u.lk||{};u.sel=u.sel||[];u.snap=u.snap||null;return u;
 }
 function prUpd(fn){var n=hoUserName();if(!n)return;var u=prU();fn(u);hoSet(prUKey(n),u);}
 function prPrune(){ // 紀錄只留 120 天
-  var cut=prAdd(prToday(),-120),u=prU(),del=Object.keys(u.rec).filter(function(d){return d<cut;});
-  if(del.length)prUpd(function(x){del.forEach(function(d){delete x.rec[d];});});
+  var cut=prAdd(prToday(),-120),u=prU(),del=Object.keys(u.rec).filter(function(d){return d<cut;}),dlk=Object.keys(u.lk).filter(function(d){return d<cut;});
+  if(del.length||dlk.length)prUpd(function(x){del.forEach(function(d){delete x.rec[d];});dlk.forEach(function(d){delete x.lk[d];});});
 }
 function prRt(u,pid){return ((u.pts[pid]||{}).rt)||[];}
 function prRecOf(u,pid,date){return ((u.rec[date]||{})[pid])||{};}
+function prCnt(x){return x?(x.q>0?x.q:(x.a?1:0)):0;}   // 這筆紀錄算幾次（數量優先，其次上處置＝1）
 function prRecSet(pid,date,id,val){
+  var pv=prRecOf(prU(),pid,date)[id],prev=pv?{q:pv.q,a:pv.a,m:pv.m}:null;
   prUpd(function(u){
     var d=u.rec[date]=u.rec[date]||{},p=d[pid]=d[pid]||{};
     if(val&&(val.q>0||val.a||val.m))p[id]=val;else delete p[id];
     if(!Object.keys(p).length)delete d[pid];
     if(!Object.keys(d).length)delete u.rec[date];
   });
+  if(!PR._lkBusy)prLkAfter(pid,date,id,prev,(val&&(val.q>0||val.a||val.m))?val:null);   // 連動規則：觸發項目變動時同步
 }
 function prSched(rt,date){
   if(rt.from&&date<rt.from)return false;
@@ -128,8 +137,9 @@ function prRunCombo(c,a){
     if(!r.item||!prCond(r['if'],a))return;
     var au=r.qty==='auto',q=au?1:(typeof r.qty==='string'&&r.qty.charAt(0)==='@'?(+a[r.qty.slice(1)]||0):(+r.qty||0));   // qty:'auto' ＝ 上常規（打勾，不填數量）
     if(q<=0)return;
-    if(seen[r.item]){if(au)seen[r.item].auto=true;else seen[r.item].qty+=q;return;}
-    var o={id:r.item,qty:q,auto:au,gone:!ix[r.item]};seen[r.item]=o;out.push(o);
+    var fo=(r.qty==='@qty');   // 數量＝觸發項目的數量：之後觸發項目增減時，這項跟著增減
+    if(seen[r.item]){if(au)seen[r.item].auto=true;else seen[r.item].qty+=q;if(fo)seen[r.item].f=true;return;}
+    var o={id:r.item,qty:q,auto:au,gone:!ix[r.item],f:fo};seen[r.item]=o;out.push(o);
   });
   return out;
 }
@@ -156,6 +166,7 @@ function prApplyList(d){
   prUpd(function(u){
     var gk={};d.gone.forEach(function(x){gk[x.k]=1;delete u.pts[x.k];});
     Object.keys(u.rec).forEach(function(dt){d.gone.forEach(function(x){if(u.rec[dt])delete u.rec[dt][x.k];});if(u.rec[dt]&&!Object.keys(u.rec[dt]).length)delete u.rec[dt];});
+    Object.keys(u.lk||{}).forEach(function(dt){d.gone.forEach(function(x){if(u.lk[dt])delete u.lk[dt][x.k];});if(u.lk[dt]&&!Object.keys(u.lk[dt]).length)delete u.lk[dt];});
     u.sel=(u.sel||[]).filter(function(k){return !gk[k];});
     u.snap=d.live;u.snapTs=Date.now();
   });
@@ -180,17 +191,25 @@ CLINICAL_VIEWS.billing=function(box){box.innerHTML='';prOpen();};
 function prOpen(){
   var old=document.getElementById('prRoot');if(old)old.remove();
   var r=document.createElement('div');r.id='prRoot';r.className='pr-root';
-  r.innerHTML='<div id="prHeader" class="pr-header"></div><div id="prBody" class="pr-body"></div><div id="prFoot" class="pr-foot"></div><div id="prFab"></div><div id="prPop"></div><div id="prModal"></div><div id="prToast" class="pr-toast"></div>';
+  r.innerHTML='<div id="prHeader" class="pr-header"></div><div id="prBody" class="pr-body"></div><div id="prFoot" class="pr-foot"></div><div id="prFab"></div><div id="prPop"></div><div id="prModal"></div><div id="prLink"></div><div id="prLkToast" class="pr-lkt"></div><div id="prToast" class="pr-toast"></div>';
   document.body.appendChild(r);PR.root=r;
   r.addEventListener('click',prOnClick);
   r.addEventListener('input',prOnInput);
   r.addEventListener('compositionend',function(e){if(e.target.id==='prQ'){PR.q=e.target.value;prPopRes();}});
   r.addEventListener('change',prOnChange);
+  if(PR._esc)document.removeEventListener('keydown',PR._esc);
+  PR._esc=function(e){   // Esc：由最上層的視窗開始，一層一層關
+    if(e.key!=='Escape'||!PR.root)return;
+    if(document.getElementById('prPickRoot')||document.getElementById('prPrintRoot'))return;
+    if(PR.lk)prLkSkip();else if(PR.nq){PR.nq=null;prNqShow();}else if(PR.m){PR.m=null;prRenderModal();}else if(PR.pop){PR.pop=false;PR.act=null;prKeep();prRender();}
+  };
+  document.addEventListener('keydown',PR._esc);
   PR.screen=hoUserName()?'list':'user';PR.pid=null;PR.date=prToday();PR.act=null;PR.m=null;PR.pop=false;PR.q='';PR.sel=null;
   if(hoUserName()){prPrune();if(!prU().snap)prUpdateList(true);}
   prRender();
 }
 function prClose(){
+  if(PR._esc){document.removeEventListener('keydown',PR._esc);PR._esc=null;}
   if(PR.root){PR.root.remove();PR.root=null;}
   if(typeof backToClinicalHome==='function')backToClinicalHome();
 }
@@ -425,9 +444,11 @@ function prPopFull(){
   if(!PR.pop){pop.innerHTML='';pop.style.display='none';return;}
   pop.style.display='flex';
   var s=prSnapOf(PR.pid)||{bed:'',name:''},u=prU();
-  var h='<div class="pr-pophd"><button class="pr-btn p" style="height:38px" data-act="pop-close">完成</button><div class="pr-title"><b>計價</b><small>床 '+prE(s.bed)+'　'+prE(s.name)+'　'+prE(prMDW(PR.date))+'</small></div><span style="width:70px"></span></div>';
+  // 彈出視窗（跟 A 組統計表的視窗一樣：背景變暗、置中一個視窗；背景那頁維持不動，操作完按「完成」回到原位）
+  var h='<div class="pr-pbox" role="dialog" aria-label="計價"><div class="pr-pophd"><div class="pr-title"><b>🧾 計價</b><small>床 '+prE(s.bed)+'　'+prE(s.name)+'　'+prE(prMDW(PR.date))+'</small></div><button class="pr-pclose" data-act="pop-close" aria-label="關閉">✕</button></div>';
   if(PR.act)h+='<div class="pr-popbody" id="prPopBody">'+prWizard(u)+'</div>';
   else h+='<div class="pr-popbody" id="prPopBody"><div class="pr-search"><input type="text" id="prQ" placeholder="搜尋項目名稱或代碼" value="'+prE(PR.q)+'" autocomplete="off"></div><div id="prRes">'+prBillRes(u)+'</div></div>';
+  h+='<div class="pr-popft"><span class="pr-pfhint">'+(PR.act?'回答完問題會帶出建議項目，確認後才加入':'按 ＋ ／ ✓ 記一筆，背景頁面會同步更新')+'</span><button class="pr-btn p" data-act="pop-close">完成</button></div></div>';
   pop.innerHTML=h;
 }
 function prRowClick(act,id,date){
@@ -441,29 +462,33 @@ function prRowClick(act,id,date){
 
 /* —— 連鎖組合精靈 —— */
 function prFindCombo(id){return prPubCombos().concat(prU().combos).filter(function(c){return c.id===id;})[0];}
-function prWizard(u){
-  var A=PR.act,c=A.c,qs=prVisQs(c,A.a);
+function prWizard(u){return prWizHtml(PR.act,'wz');}
+/* 問答精靈的畫面。pre＝'wz'（＋計價視窗裡的組合）或 'lk'（連動規則的追問視窗），決定按鈕的 data-act 前綴。 */
+function prWizHtml(A,pre){
+  var c=A.c,qs=prVisQs(c,A.a),lk=pre==='lk',dt=A.date||PR.date;
   if(!c.qs||!c.qs.length||A.s>=qs.length){
-    if(!A.out)A.out=prRunCombo(c,A.a).map(function(o){return {id:o.id,qty:o.qty,auto:!!o.auto,gone:o.gone};});
-    var h='<div class="pr-card2"><div class="pr-ql">'+prE(c.icon||'')+' '+prE(c.name)+'　建議計價</div>';
+    if(!A.out)A.out=prRunCombo(c,A.a).map(function(o){return {id:o.id,qty:o.qty,auto:!!o.auto,gone:o.gone,f:!!o.f};});
+    var h='<div class="pr-card2"><div class="pr-ql">'+(lk?'':prE(c.icon||'')+' '+prE(c.name)+'　')+'建議計價</div>';
     if(!A.out.length)h+='<div class="pr-hint">這組答案沒有帶出任何項目。</div>';
     A.out.forEach(function(o,i){
       var it=prIdx().by[o.id];
       if(!it){h+='<div class="pr-sug gone"><div class="pr-nm">（項目已被刪除）</div></div>';return;}
-      h+='<div class="pr-sug"><div class="pr-nm">'+prE(it.name)+(it.stop?'（已停用）':'')+'<span class="pr-cd">'+prE(it.code)+'　第'+it.col+'欄・'+prE(it.gname)+'</span></div>'
-        +(it.stop?'':'<button class="pr-ck'+(o.auto?' on':'')+'" data-act="sug-auto" data-i="'+i+'" aria-label="上處置">✓</button>')
+      var have=prCnt(prRecOf(prU(),PR.pid,dt)[o.id]);
+      h+='<div class="pr-sug"><div class="pr-nm">'+prE(it.name)+(it.stop?'（已停用）':'')+'<span class="pr-cd">'+prE(it.code)+'　第'+it.col+'欄・'+prE(it.gname)+(have?'<b class="pr-have">　這天已記 ×'+have+'</b>':'')+'</span></div>'
+        +(it.stop?'':'<button class="pr-ck'+(o.auto?' on':'')+'" data-act="'+(lk?'lk-auto':'sug-auto')+'" data-i="'+i+'" aria-label="上處置">✓</button>')
         +'<input type="number" inputmode="numeric" class="pr-sugq" data-i="'+i+'" value="'+o.qty+'" min="0"'+(o.auto?' style="visibility:hidden"':'')+'></div>';
     });
-    h+='<div class="pr-row" style="margin-top:14px"><button class="pr-btn" data-act="wz-back">‹ 上一步</button><button class="pr-btn p" style="flex:1" data-act="wz-ok">加入本日計價</button></div></div>';
+    var first=lk&&!(c.qs&&c.qs.length);
+    h+='<div class="pr-row" style="margin-top:14px"><button class="pr-btn" data-act="'+pre+'-back">'+(first?'略過':'‹ 上一步')+'</button><button class="pr-btn p" style="flex:1" data-act="'+pre+'-ok">加入本日計價</button></div></div>';
     return h;
   }
-  var q=qs[A.s],h2='<div class="pr-card2"><div class="pr-ql">'+prE(c.icon||'')+' '+prE(c.name)+'　'+(A.s+1)+'/'+qs.length+'<br><span style="color:#0f172a">'+prE(q.label)+'</span></div>';
+  var q=qs[A.s],h2='<div class="pr-card2"><div class="pr-ql">'+(lk?(qs.length>1?(A.s+1)+'/'+qs.length+'　':''):prE(c.icon||'')+' '+prE(c.name)+'　'+(A.s+1)+'/'+qs.length+'<br>')+'<span style="color:#0f172a">'+prE(q.label)+'</span></div>';
   if(q.type==='num')h2+='<input type="number" id="prWn" inputmode="decimal" class="pr-bigin" value="'+prE(A.a[q.id]==null?'':A.a[q.id])+'">';
   else{
     var os=q.type==='yn'?['是','否']:(q.opts||[]);
-    h2+='<div class="pr-opts">'+os.map(function(o){var on=q.type==='multi'?(A.a[q.id]||[]).indexOf(o)>=0:A.a[q.id]===o;return '<button class="pr-opt'+(on?' on':'')+'" data-act="wz-opt" data-v="'+prE(o)+'">'+prE(o)+'</button>';}).join('')+'</div>';
+    h2+='<div class="pr-opts">'+os.map(function(o){var on=q.type==='multi'?(A.a[q.id]||[]).indexOf(o)>=0:A.a[q.id]===o;return '<button class="pr-opt'+(on?' on':'')+'" data-act="'+pre+'-opt" data-v="'+prE(o)+'">'+prE(o)+'</button>';}).join('')+'</div>';
   }
-  h2+='<div class="pr-row" style="margin-top:14px"><button class="pr-btn" data-act="wz-back">‹ 上一步</button>'+((q.type==='multi'||q.type==='num')?'<button class="pr-btn p" style="flex:1" data-act="wz-next">下一步 ›</button>':'')+'</div></div>';
+  h2+='<div class="pr-row" style="margin-top:14px"><button class="pr-btn" data-act="'+pre+'-back">'+((lk&&A.s===0)?'略過':'‹ 上一步')+'</button>'+((q.type==='multi'||q.type==='num')?'<button class="pr-btn p" style="flex:1" data-act="'+pre+'-next">下一步 ›</button>':'')+'</div></div>';
   return h2;
 }
 function prWzOk(){
@@ -474,8 +499,113 @@ function prWzOk(){
     if(o.auto){prRecSet(PR.pid,PR.date,o.id,{a:true});n++;}
     else if(o.qty>0&&!r.a){prRecSet(PR.pid,PR.date,o.id,{q:(r.q||0)+o.qty});n++;}
   });
-  PR.act=null;prToast('已加入 '+n+' 項');prPopFull();
+  PR.act=null;prToast('已加入 '+n+' 項');prPopFull();prBgRefresh();
 }
+
+/* —— 連動規則（項目連動追問）——
+   記到「觸發項目」（第一次＋或✓）→ 依規則追問或自動加項目。規則是公版資料（ward_pr_links，系統管理維護）。
+   連動加入的項目記在 u.lk[日期][病人][觸發項目]＝{l:規則id, out:[{id,q:加了幾個,a:是否上處置,f:是否跟著觸發項目數量}]}，
+   之後觸發項目增減 → f 的項目同步增減；觸發項目被清掉 → 一併移除連動加入的。 */
+function prLkOf(u,date,pid,id){return (((u.lk||{})[date]||{})[pid]||{})[id]||null;}
+function prLkPut(date,pid,id,rec){
+  prUpd(function(u){u.lk=u.lk||{};
+    var d=u.lk[date]=u.lk[date]||{},p=d[pid]=d[pid]||{};
+    if(rec)p[id]=rec;else delete p[id];
+    if(!Object.keys(p).length)delete d[pid];
+    if(!Object.keys(d).length)delete u.lk[date];});
+}
+function prLkAfter(pid,date,id,prev,next){   // 每次 prRecSet 之後呼叫
+  var lk=prLkOf(prU(),date,pid,id),c0=prCnt(prev),c1=prCnt(next);
+  if(lk){
+    if(c1===0)prLkUndo(pid,date,id,true);
+    else if(c1!==c0)prLkFollow(pid,date,id,c1-c0);
+    return;
+  }
+  if(c0===0&&c1>0&&PR._lkAllow)PR._lkPend={pid:pid,date:date,id:id,cnt:c1};   // 只有使用者在畫面上點＋／✓才會追問
+}
+function prLkFollow(pid,date,id,dl){
+  var lk=prLkOf(prU(),date,pid,id);if(!lk)return;
+  PR._lkBusy=true;
+  try{
+    lk.out.forEach(function(o){
+      if(!o.f||o.a)return;
+      var nq=Math.max(0,o.q+dl),ap=nq-o.q;o.q=nq;if(!ap)return;
+      var r=prRecOf(prU(),pid,date)[o.id]||{};if(r.a)return;
+      var q=Math.max(0,(r.q||0)+ap);
+      prRecSet(pid,date,o.id,q>0?(r.m?{m:true,q:q}:{q:q}):(r.m?{m:true}:null));
+    });
+  }finally{PR._lkBusy=false;}
+  prLkPut(date,pid,id,lk);
+}
+function prLkUndo(pid,date,id,silent){
+  var lk=prLkOf(prU(),date,pid,id);if(!lk)return;
+  PR._lkBusy=true;
+  try{
+    lk.out.forEach(function(o){
+      var r=prRecOf(prU(),pid,date)[o.id]||{};
+      if(o.a){if(r.a)prRecSet(pid,date,o.id,null);return;}
+      if(r.a||!(o.q>0))return;
+      var q=Math.max(0,(r.q||0)-o.q);
+      prRecSet(pid,date,o.id,q>0?(r.m?{m:true,q:q}:{q:q}):(r.m?{m:true}:null));
+    });
+  }finally{PR._lkBusy=false;}
+  prLkPut(date,pid,id,null);
+  if(silent)prToast('已一併移除連動加入的項目');
+}
+function prLkApply(pd,link,out){   // 把規則帶出的項目寫進紀錄；回傳加了哪些（文字）
+  var rec={l:link.id,out:[]},names=[];
+  PR._lkBusy=true;
+  try{
+    (out||[]).forEach(function(o){
+      var it=prIdx().by[o.id];if(!it||it.stop)return;
+      var r=prRecOf(prU(),pd.pid,pd.date)[o.id]||{};
+      if(o.auto){if(!r.a&&!(r.q>0)){prRecSet(pd.pid,pd.date,o.id,{a:true});rec.out.push({id:o.id,q:0,a:1,f:0});names.push(it.name);}return;}
+      if(!(o.qty>0)||r.a)return;
+      var q=(r.q||0)+o.qty;
+      prRecSet(pd.pid,pd.date,o.id,r.m?{m:true,q:q}:{q:q});
+      rec.out.push({id:o.id,q:o.qty,a:0,f:o.f?1:0});names.push(it.name+' ×'+o.qty);
+    });
+  }finally{PR._lkBusy=false;}
+  if(rec.out.length)prLkPut(pd.date,pd.pid,pd.id,rec);
+  return names;
+}
+function prLkStart(pd){
+  var ls0=prPubLinks().filter(function(l){return (l.trig||[]).indexOf(pd.id)>=0&&(l.rules||[]).length;});
+  if(!ls0.length)return;
+  PR.lkq=ls0.map(function(l){return {pd:pd,link:l};});prLkNext();
+}
+function prLkNext(){
+  var n=PR.lkq&&PR.lkq.shift();
+  if(!n){PR.lk=null;prLkRender();return;}
+  var l=n.link,pd=n.pd,A={c:l,a:{qty:pd.cnt},s:0,out:null,date:pd.date};
+  if(!prVisQs(l,A.a).length&&!l.confirm){   // 沒有問題＝直接自動加，給一個「復原」
+    var names=prLkApply(pd,l,prRunCombo(l,A.a));
+    if(names.length){PR.lkUndo={pid:pd.pid,date:pd.date,id:pd.id};prLkToast(names);prAfterRow();}
+    prLkNext();return;
+  }
+  PR.lk={A:A,pd:pd,link:l};prLkRender();
+}
+function prLkRender(){
+  var box=document.getElementById('prLink');if(!box)return;
+  var L=PR.lk;if(!L){box.innerHTML='';box.style.display='none';return;}
+  var it=prIdx().by[L.pd.id]||{name:''};
+  box.style.display='flex';
+  box.innerHTML='<div class="pr-lkb"><div class="pr-lkh">🔗 '+prE(it.name)+'　已記 ×'+L.pd.cnt+'<small>'+prE(L.link.name||'連動項目')+'</small></div>'+prWizHtml(L.A,'lk')+'</div>';
+}
+function prLkSkip(){PR.lk=null;prLkRender();prLkNext();}
+function prLkOk(){
+  var L=PR.lk,names=prLkApply(L.pd,L.link,L.A.out||[]);
+  PR.lk=null;prLkRender();
+  if(names.length){PR.lkUndo={pid:L.pd.pid,date:L.pd.date,id:L.pd.id};prLkToast(names);}else prToast('沒有加入項目');
+  prAfterRow();prLkNext();
+}
+function prLkToast(names){
+  var t=document.getElementById('prLkToast');if(!t)return;
+  t.innerHTML='<span>🔗 已連動加入：'+prE(names.join('、'))+'</span><button data-act="lk-undo">復原</button>';
+  t.classList.add('show');clearTimeout(PR.lkTimer);PR.lkTimer=setTimeout(function(){t.classList.remove('show');},7000);
+}
+function prWzS(act){return act.charAt(0)==='l'?PR.lk.A:PR.act;}   // 取得目前的問答狀態（wz＝組合、lk＝連動）
+function prWzDraw(act){if(act.charAt(0)==='l')prLkRender();else prPopFull();}
 
 /* —— 常規編輯（上處置／每日數量） —— */
 function prOpenRt(id){
@@ -703,7 +833,7 @@ function prSumCopy(){
 function prOnInput(e){
   var t=e.target;
   if(t.id==='prQ'){if(e.isComposing)return;PR.q=t.value;prPopRes();return;}   // 輸入中文（注音）時不重畫，組字完成後才更新
-  if(t.classList&&t.classList.contains('pr-sugq')&&PR.act&&PR.act.out){PR.act.out[+t.dataset.i].qty=Math.max(0,+t.value||0);}
+  if(t.classList&&t.classList.contains('pr-sugq')){var A0=(t.closest&&t.closest('#prLink'))?(PR.lk&&PR.lk.A):PR.act;if(A0&&A0.out)A0.out[+t.dataset.i].qty=Math.max(0,+t.value||0);}
 }
 function prCalRead(t){var C={},k=t.dataset.cal;C[k]=t.checked;prCalSave(C);prKeep();prRender();}   // 套印／雙面：只存這台電腦
 function prOnChange(e){
@@ -713,10 +843,17 @@ function prOnChange(e){
   if(t.id==='prDateIn'&&t.value){PR.date=t.value;prRender();}
 }
 function prDateOf(a){var d=a.closest('[data-date]');return d?d.dataset.date:PR.date;}
-function prAfterRow(){if(PR.pop){prPopRes();}else{prKeep();prRender();}}
+function prBgRefresh(){   // 彈出視窗開著時，背景的病人頁也同步更新（不碰視窗本身，捲動位置保留）
+  if(PR.screen!=='p')return;
+  var bd=document.getElementById('prBody'),y=bd?bd.scrollTop:0;
+  prRPatient();
+  var nb=document.getElementById('prBody');if(nb)nb.scrollTop=y;
+}
+function prAfterRow(){if(PR.pop){prPopRes();prBgRefresh();}else{prKeep();prRender();}}
 function prOnClick(e){
   var a=e.target.closest('[data-act]');if(!a||!PR.root||!PR.root.contains(a))return;
   var ds=a.dataset,act=ds.act,row=a.closest('[data-id]');
+  PR._lkAllow=(act==='p'||act==='auto'||act==='chk-q'||act==='chk-ok');PR._lkPend=null;   // 這幾種「使用者記一筆」的點擊才會觸發連動追問
   switch(act){
     case 'close':prClose();break;
     case 'acc':PR.shut[ds.k]=!PR.shut[ds.k];prKeep();prRender();break;
@@ -738,7 +875,7 @@ function prOnClick(e){
     case 'dpick':{var di=document.getElementById('prDateIn');if(di){try{di.showPicker();}catch(_){di.focus();di.click();}}break;}
     case 'pt':PR.pid=ds.k;PR.screen='p';PR.act=null;PR.q='';prRender();break;
     case 'pprev':case 'pnext':{var ml=prMineList(prU()),i=ml.indexOf(PR.pid)+(act==='pnext'?1:-1);if(ml[i]){PR.pid=ml[i];prRender();var bd=document.getElementById('prBody');if(bd)bd.scrollTop=0;}break;}
-    case 'pop':PR.pop=true;PR.act=null;PR.q='';prPopFull();break;
+    case 'pop':PR.pop=true;PR.act=null;PR.q='';prPopFull();try{if(window.matchMedia&&matchMedia('(pointer:fine)').matches){var qi=document.getElementById('prQ');if(qi)qi.focus({preventScroll:true});}}catch(_){}break;
     case 'pop-close':PR.pop=false;PR.act=null;prKeep();prRender();break;
     case 'gtoggle':{var g=ds.g;PR.open[g]=(g==='fav'||g==='prep')?(PR.open[g]===false):!PR.open[g];prPopRes();break;}
     case 'p':case 'm':case 'auto':case 'pin':
@@ -752,15 +889,23 @@ function prOnClick(e){
     case 'rec-del':{prRecSet(PR.pid,prDateOf(a),row.dataset.id,null);prKeep();prRender();break;}
     case 'combo':{var c=prFindCombo(ds.id);if(c){PR.act={c:c,a:{},s:0,out:null};prPopFull();}break;}
     case 'mycombos':PR.pop=false;PR.screen='combos';prRender();break;
-    case 'wz-opt':{
-      var A=PR.act,qs=prVisQs(A.c,A.a),q=qs[A.s];
+    case 'wz-opt':case 'lk-opt':{
+      var A=prWzS(act),qs=prVisQs(A.c,A.a),q=qs[A.s];
       if(q.type==='multi'){var arr=A.a[q.id]=A.a[q.id]||[],i=arr.indexOf(ds.v);if(i>=0)arr.splice(i,1);else arr.push(ds.v);a.classList.toggle('on');}
-      else{A.a[q.id]=ds.v;A.s++;A.out=null;prPopFull();}
+      else{A.a[q.id]=ds.v;A.s++;A.out=null;prWzDraw(act);}
       break;}
-    case 'wz-next':{var A2=PR.act,q2=prVisQs(A2.c,A2.a)[A2.s],w=document.getElementById('prWn');if(w)A2.a[q2.id]=w.value;A2.s++;A2.out=null;prPopFull();break;}
-    case 'wz-back':{if(PR.act.out){PR.act.out=null;PR.act.s=Math.max(0,prVisQs(PR.act.c,PR.act.a).length-1);if(!PR.act.c.qs.length)PR.act=null;}else if(PR.act.s>0)PR.act.s--;else PR.act=null;prPopFull();break;}
-    case 'sug-auto':{var o=PR.act.out[+ds.i];o.auto=!o.auto;a.classList.toggle('on',o.auto);var sq=a.parentNode.querySelector('.pr-sugq');if(sq)sq.style.visibility=o.auto?'hidden':'';break;}
+    case 'wz-next':case 'lk-next':{var A2=prWzS(act),q2=prVisQs(A2.c,A2.a)[A2.s],w=document.getElementById('prWn');if(w)A2.a[q2.id]=w.value;A2.s++;A2.out=null;prWzDraw(act);break;}
+    case 'wz-back':case 'lk-back':{
+      var A3=prWzS(act),isLk=act==='lk-back',noQ=!(A3.c.qs&&A3.c.qs.length);
+      if(A3.out){A3.out=null;A3.s=Math.max(0,prVisQs(A3.c,A3.a).length-1);if(noQ){if(isLk){prLkSkip();break;}PR.act=null;}}
+      else if(A3.s>0)A3.s--;
+      else{if(isLk){prLkSkip();break;}PR.act=null;}
+      prWzDraw(act);break;}
+    case 'sug-auto':case 'lk-auto':{var o=prWzS(act).out[+ds.i];o.auto=!o.auto;a.classList.toggle('on',o.auto);var sq=a.parentNode.querySelector('.pr-sugq');if(sq)sq.style.visibility=o.auto?'hidden':'';break;}
     case 'wz-ok':prWzOk();break;
+    case 'lk-ok':prLkOk();break;
+    case 'lk-skip':prLkSkip();break;
+    case 'lk-undo':{var uo=PR.lkUndo;if(uo){prLkUndo(uo.pid,uo.date,uo.id,false);PR.lkUndo=null;prToast('已復原連動加入的項目');prAfterRow();}var lt=document.getElementById('prLkToast');if(lt)lt.classList.remove('show');break;}
     case 'cm':{
       var cm=prCommon().filter(function(x){return x.id===ds.id;})[0];if(!cm)break;
       var ix=prIdx(),its=(cm.items||[]).filter(function(i){return ix.by[i];}),have={};prRt(prU(),PR.pid).forEach(function(r){have[r.id]=1;});
@@ -795,4 +940,6 @@ function prOnClick(e){
     case 'ptog':{var i4=PR.pr.sel.indexOf(ds.k);if(i4>=0)PR.pr.sel.splice(i4,1);else PR.pr.sel.push(ds.k);prKeep();prRender();break;}
     case 'pgo':prPrintPreview();break;
   }
+  PR._lkAllow=false;
+  if(PR._lkPend){var pd0=PR._lkPend;PR._lkPend=null;prLkStart(pd0);}
 }

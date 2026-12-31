@@ -65,33 +65,38 @@ function prCondRead(el,qs){
 var PR_QTYPES=[['yn','是／否'],['choice','單選'],['multi','複選'],['num','數字']];
 function prNewId(prefix,list){var n=1;while(list.some(function(x){return x.id===prefix+n;}))n++;return prefix+n;}
 /* 重畫編輯區時保持捲動位置（避免整頁跳回最上方） */
-function prSetHtml(box,h){
+function prSetHtml(box,h,after){   // after：還原捲動位置之後再執行（例如把某一列對齊到原本在畫面上的位置）
   var sp=[],n=box;while(n){if(n.scrollTop>0)sp.push([n,n.scrollTop]);n=n.parentNode;}
   var wy=window.pageYOffset,wx=window.pageXOffset,mh=box.offsetHeight;
   box.style.minHeight=mh+'px';box.innerHTML=h;
-  sp.forEach(function(x){x[0].scrollTop=x[1];});window.scrollTo(wx,wy);
-  requestAnimationFrame(function(){box.style.minHeight='';sp.forEach(function(x){x[0].scrollTop=x[1];});window.scrollTo(wx,wy);});
+  sp.forEach(function(x){x[0].scrollTop=x[1];});window.scrollTo(wx,wy);if(after)after();
+  requestAnimationFrame(function(){box.style.minHeight='';sp.forEach(function(x){x[0].scrollTop=x[1];});window.scrollTo(wx,wy);if(after)after();});
 }
 function prComboEditor(box,cfg){
-  var open=null;
+  var open=null,anchor=null;   // anchor＝{ci,top}：重畫後，第 ci 個組合的標題列要回到畫面上離頂端 top 的位置（展開／新增組合時，上方內容高度會變，不然畫面會亂跳）
   function arr(){return cfg.get()||[];}
   function render(){
     var a=arr(),h='';
     if(cfg.note)h+='<div class="pr-hint">'+prE(cfg.note)+'</div>';
-    h+='<div class="pr-hint">組合＝「問幾個問題 → 依答案帶出一整組要計價的項目」。每個組合是一顆按鈕，會出現在計價頁的「我常用」。按住 ⋮⋮ 上下拖曳調整順序。</div><div class="pr-alist" data-list="combos">';
+    if(cfg.link)h+='<div class="pr-hint">連動規則＝「記到某個項目時，自動追問或自動加項目」。例如：記了抽痰就問用 12Fr 還是 14Fr 抽痰包；記了氣切護理就自動加一包 Y 紗。<br>沒有設問題＝直接自動加（畫面會出現「復原」按鈕）；有問題＝跳出視窗問，答完再確認。只有在計價頁按 ＋ 或 ✓ 第一次記該項目時才會觸發。</div><div class="pr-alist" data-list="combos">';
+    else h+='<div class="pr-hint">組合＝「問幾個問題 → 依答案帶出一整組要計價的項目」。每個組合是一顆按鈕，會出現在計價頁的「我常用」。按住 ⋮⋮ 上下拖曳調整順序。</div><div class="pr-alist" data-list="combos">';
     a.forEach(function(c,ci){
       var o=open===c.id;
-      h+='<div class="pr-ce nq-sr"><div class="pr-ceh"><span class="nq-dh">⋮⋮</span><button class="pr-ceb" data-a="tog" data-c="'+ci+'">'+prE(c.icon||'🧾')+' '+prE(c.name||'（未命名）')+'<i>'+(o?'▾':'▸')+'</i></button><button class="pr-x" data-a="dupc" data-c="'+ci+'" aria-label="複製">⧉</button><button class="pr-x" data-a="delc" data-c="'+ci+'" aria-label="刪除">✕</button></div>';
+      h+='<div class="pr-ce nq-sr"><div class="pr-ceh"><span class="nq-dh">⋮⋮</span><button class="pr-ceb" data-a="tog" data-c="'+ci+'">'+(cfg.link?'🔗':prE(c.icon||'🧾'))+' '+prE(c.name||'（未命名）')+'<i>'+(o?'▾':'▸')+'</i></button><button class="pr-x" data-a="dupc" data-c="'+ci+'" aria-label="複製">⧉</button><button class="pr-x" data-a="delc" data-c="'+ci+'" aria-label="刪除">✕</button></div>';
       if(o)h+=comboBody(c,ci);
       h+='</div>';
     });
-    h+='</div><button class="pr-add" data-a="addc">＋新增組合</button>';
+    h+='</div><button class="pr-add" data-a="addc">'+(cfg.link?'＋新增連動規則':'＋新增組合')+'</button>';
     if(cfg.reset)h+='<button class="pr-link" data-a="reset">還原成程式預設</button>';
-    prSetHtml(box,h);
+    var an=anchor;anchor=null;
+    prSetHtml(box,h,an?function(){var el=box.querySelectorAll('.pr-ce')[an.ci];if(el){var d=el.getBoundingClientRect().top-an.top;if(Math.abs(d)>1)window.scrollBy(0,d);}}:null);
   }
   function comboBody(c,ci){
-    var h='<div class="pr-cebody"><div class="pr-qrow"><label>圖示 <input class="pr-pi" style="width:56px" data-f="icon" data-c="'+ci+'" value="'+prE(c.icon||'')+'"></label><label style="flex:1">名稱 <input class="pr-pi" data-f="name" data-c="'+ci+'" value="'+prE(c.name||'')+'"></label></div>';
-    h+='<div class="pr-ash">① 問題（依序詢問；可設「什麼時候才問」）</div>';
+    var h='<div class="pr-cebody"><div class="pr-qrow">'+(cfg.link?'':'<label>圖示 <input class="pr-pi" style="width:56px" data-f="icon" data-c="'+ci+'" value="'+prE(c.icon||'')+'"></label>')+'<label style="flex:1">名稱 <input class="pr-pi" data-f="name" data-c="'+ci+'" value="'+prE(c.name||'')+'"></label></div>';
+    if(cfg.link){
+      h+='<div class="pr-ash">⓪ 觸發項目（記到其中任何一個就啟動）</div><div class="pr-trigs">'+(c.trig||[]).map(function(id,i){return '<span class="pr-tag">'+prE(prItemName(id))+'<button data-a="deltrig" data-c="'+ci+'" data-i="'+i+'">✕</button></span>';}).join('')+'<button class="pr-add" style="min-height:32px" data-a="addtrig" data-c="'+ci+'">＋加觸發項目</button></div>';
+    }
+    h+='<div class="pr-ash">'+(cfg.link?'① 問題（沒有問題＝直接自動加）':'① 問題（依序詢問；可設「什麼時候才問」）')+'</div>';
     (c.qs||[]).forEach(function(q,qi){
       h+='<div class="pr-qcard"><div class="pr-qh"><input class="pr-pi" style="flex:1" placeholder="問句，例如：尿管尺寸？" data-f="qlabel" data-c="'+ci+'" data-q="'+qi+'" value="'+prE(q.label||'')+'">'
         +'<select class="pr-cs" data-f="qtype" data-c="'+ci+'" data-q="'+qi+'">'+PR_QTYPES.map(function(t){return '<option value="'+t[0]+'"'+(q.type===t[0]?' selected':'')+'>'+t[1]+'</option>';}).join('')+'</select>'
@@ -104,22 +109,26 @@ function prComboEditor(box,cfg){
     (c.rules||[]).forEach(function(r,ri){
       var nums=(c.qs||[]).filter(function(q){return q.type==='num';}),isAns=typeof r.qty==='string'&&r.qty.charAt(0)==='@';
       h+='<div class="pr-qcard"><div class="pr-qh"><button class="pr-pickbtn" data-a="pickr" data-c="'+ci+'" data-r="'+ri+'">'+(r.item?prE(prItemName(r.item)):'＋選擇項目')+'</button><button class="pr-x" data-a="delr" data-c="'+ci+'" data-r="'+ri+'">✕</button></div>'
-        +'<div class="pr-qrow" style="margin-top:6px"><label>數量 <select class="pr-cs" data-f="rmode" data-c="'+ci+'" data-r="'+ri+'"><option value="n"'+((isAns||r.qty==='auto')?'':' selected')+'>固定</option><option value="auto"'+(r.qty==='auto'?' selected':'')+'>上常規（打勾，不填數量）</option>'+nums.map(function(q){return '<option value="@'+prE(q.id)+'"'+(r.qty==='@'+q.id?' selected':'')+'>＝「'+prE(q.label||'數字題')+'」的答案</option>';}).join('')+'</select></label>'
+        +'<div class="pr-qrow" style="margin-top:6px"><label>數量 <select class="pr-cs" data-f="rmode" data-c="'+ci+'" data-r="'+ri+'"><option value="n"'+((isAns||r.qty==='auto')?'':' selected')+'>固定</option><option value="auto"'+(r.qty==='auto'?' selected':'')+'>上常規（打勾，不填數量）</option>'+(cfg.link?'<option value="@qty"'+(r.qty==='@qty'?' selected':'')+'>＝觸發項目記的數量（會跟著增減）</option>':'')+nums.map(function(q){return '<option value="@'+prE(q.id)+'"'+(r.qty==='@'+q.id?' selected':'')+'>＝「'+prE(q.label||'數字題')+'」的答案</option>';}).join('')+'</select></label>'
         +((isAns||r.qty==='auto')?'':'<input type="number" class="pr-pi" style="width:70px" data-f="rqty" data-c="'+ci+'" data-r="'+ri+'" value="'+(+r.qty||1)+'" min="1">')+'</div>'
         +prCondHtml(r['if'],c.qs||[],'r:'+ci+':'+ri,'什麼時候帶出')+'</div>';
     });
-    return h+'<button class="pr-add" data-a="addr" data-c="'+ci+'">＋新增規則</button></div>';
+    h+='<button class="pr-add" data-a="addr" data-c="'+ci+'">＋新增規則</button>';
+    if(cfg.link&&!(c.qs||[]).length)h+='<label class="pr-ck2" style="margin-top:10px;display:flex;gap:6px;align-items:center"><input type="checkbox" data-f="lconfirm" data-c="'+ci+'"'+(c.confirm?' checked':'')+'>加入前先讓我確認（不勾＝直接自動加，可按「復原」）</label>';
+    return h+'</div>';
   }
   function save(a){cfg.set(a);}
   box.onclick=function(e){
     var b=e.target.closest('[data-a]');if(!b||!box.contains(b))return;
     var a=arr(),d=b.dataset,ci=+d.c,act=d.a;
-    if(act==='tog'){open=open===a[ci].id?null:a[ci].id;render();return;}
-    if(act==='addc'){var nc={id:prNewId('c',a.concat(cfg.pub||[])),name:'新組合',icon:'🧾',qs:[],rules:[]};a.push(nc);open=nc.id;save(a);render();return;}
-    if(act==='delc'){if(!confirm('刪除組合「'+a[ci].name+'」？'))return;a.splice(ci,1);save(a);render();return;}
-    if(act==='dupc'){var cp=prClone(a[ci]);cp.id=prNewId('c',a.concat(cfg.pub||[]));cp.name+='（複製）';a.splice(ci+1,0,cp);save(a);render();return;}
-    if(act==='reset'){if(!confirm('還原成程式預設？目前的組合都會被覆蓋。'))return;cfg.reset();render();return;}
+    if(act==='tog'){var hd=b.closest('.pr-ce');anchor=hd?{ci:ci,top:hd.getBoundingClientRect().top}:null;open=open===a[ci].id?null:a[ci].id;render();return;}
+    if(act==='addc'){var nc=cfg.link?{id:prNewId('l',a),name:'新連動規則',trig:[],qs:[],rules:[]}:{id:prNewId('c',a.concat(cfg.pub||[])),name:'新組合',icon:'🧾',qs:[],rules:[]};a.push(nc);open=nc.id;anchor={ci:a.length-1,top:90};save(a);render();return;}
+    if(act==='delc'){if(!confirm('刪除'+(cfg.link?'連動規則':'組合')+'「'+a[ci].name+'」？'))return;a.splice(ci,1);save(a);render();return;}
+    if(act==='dupc'){var cp=prClone(a[ci]);cp.id=prNewId(cfg.link?'l':'c',a.concat(cfg.pub||[]));cp.name+='（複製）';a.splice(ci+1,0,cp);save(a);render();return;}
+    if(act==='reset'){if(!confirm('還原成程式預設？目前的'+(cfg.link?'連動規則':'組合')+'都會被覆蓋。'))return;cfg.reset();render();return;}
     var c=a[ci];
+    if(act==='addtrig'){prPick(function(id){var a2=arr(),cc=a2[ci];cc.trig=cc.trig||[];if(cc.trig.indexOf(id)<0)cc.trig.push(id);save(a2);render();},'選擇觸發項目（記到它就啟動）');return;}
+    if(act==='deltrig'){c.trig.splice(+d.i,1);save(a);render();return;}
     if(act==='addq'){c.qs=c.qs||[];c.qs.push({id:prNewId('q',c.qs),label:'',type:'yn'});}
     else if(act==='delq'){var qid=c.qs[+d.q].id;c.qs.splice(+d.q,1);(c.rules||[]).forEach(function(r){stripQ(r['if'],qid,r);});c.qs.forEach(function(q){if(q.show)stripQ2(q,qid);});}
     else if(act==='addr'){c.rules=c.rules||[];c.rules.push({item:'',qty:1});}
@@ -156,6 +165,7 @@ function prComboEditor(box,cfg){
   }
   box.onchange=function(e){
     var t=e.target,f=t.dataset&&t.dataset.f,a=arr();
+    if(f==='lconfirm'){var lc=a[+t.dataset.c];if(t.checked)lc.confirm=1;else delete lc.confirm;save(a);return;}
     if(f==='qtype'){var q=a[+t.dataset.c].qs[+t.dataset.q];q.type=t.value;if((q.type==='choice'||q.type==='multi')&&!q.opts)q.opts=[];save(a);render();return;}
     if(f==='rmode'){var r=a[+t.dataset.c].rules[+t.dataset.r];r.qty=t.value==='n'?1:t.value;save(a);render();return;}
     if(f==='qlabel'||f==='qopts'){patch(a[+t.dataset.c],+t.dataset.c,+t.dataset.q);return;}
@@ -180,12 +190,13 @@ function togglePrAdmin(){
 }
 function prAdminRender(){
   var b=document.getElementById('prAdminBody');if(!b)return;
-  var tabs=[['form','表單版面'],['combo','公版組合'],['st','常用內含'],['stop','已停用項目'],['cal','列印校正']];
+  var tabs=[['form','表單版面'],['combo','公版組合'],['link','連動規則'],['st','常用內含'],['stop','已停用項目'],['cal','列印校正']];
   b.innerHTML='<div class="pr-seg" style="margin-bottom:12px;flex-wrap:wrap">'+tabs.map(function(t){return '<button data-adm="'+t[0]+'" class="'+(PRA.tab===t[0]?'on':'')+'">'+t[1]+'</button>';}).join('')+'</div><div id="prAdminTab"></div>';
   b.onclick=function(e){var x=e.target.closest('[data-adm]');if(x){PRA.tab=x.dataset.adm;prAdminRender();}};
   var box=document.getElementById('prAdminTab');
   if(PRA.tab==='form')prFormEditor(box);
   else if(PRA.tab==='combo')prComboEditor(box,{get:prPubCombos,set:function(a){lsSet(PR_COMBO_KEY,JSON.stringify(a));},reset:function(){lsRemove(PR_COMBO_KEY);},pub:[],note:'這是「公版」，所有使用者共用；每個人還可以在自己的計價頁再加自己的組合。'});
+  else if(PRA.tab==='link')prComboEditor(box,{get:prPubLinks,set:function(a){lsSet(PR_LINK_KEY,JSON.stringify(a));},reset:function(){lsRemove(PR_LINK_KEY);},pub:[],link:true,note:'這是「公版」，所有使用者共用。連動規則是在計價時自動追問／自動加項目，不是「我常用」的按鈕。'});
   else if(PRA.tab==='st')prCommonEditor(box);
   else if(PRA.tab==='cal')prCalAdmin(box);
   else prStopList(box);
@@ -194,13 +205,14 @@ function prAdminRender(){
 /* —— 表單版面編輯 —— */
 function prFormSave(f){f.lay=2;lsSet(PR_FORM_KEY,JSON.stringify(f));}
 function prRefs(id){
-  var r={combos:[],st:[],rt:0};
+  var r={combos:[],links:[],st:[],rt:0};
   prPubCombos().forEach(function(c){if((c.rules||[]).some(function(x){return x.item===id;}))r.combos.push(c.name);});
+  prPubLinks().forEach(function(l){if((l.trig||[]).indexOf(id)>=0||(l.rules||[]).some(function(x){return x.item===id;}))r.links.push(l.name);});
   prCommon().forEach(function(c){if((c.items||[]).indexOf(id)>=0)r.st.push(c.name);});
   for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf(PR_U_PREFIX)===0){try{var u=JSON.parse(localStorage.getItem(k));Object.keys(u.pts||{}).forEach(function(p){if(((u.pts[p].rt)||[]).some(function(x){return x.id===id;}))r.rt++;});}catch(e){}}}
   return r;
 }
-function prRefText(r){var t=[];if(r.combos.length)t.push('組合：'+r.combos.join('、'));if(r.st.length)t.push('常用：'+r.st.join('、'));if(r.rt)t.push(r.rt+' 位病人的常規');return t.join('；');}
+function prRefText(r){var t=[];if(r.combos.length)t.push('組合：'+r.combos.join('、'));if(r.links&&r.links.length)t.push('連動規則：'+r.links.join('、'));if(r.st.length)t.push('常用：'+r.st.join('、'));if(r.rt)t.push(r.rt+' 位病人的常規');return t.join('；');}
 function prFormEditor(box){
   function F(){return prClone(prForm());}
   function render(){
