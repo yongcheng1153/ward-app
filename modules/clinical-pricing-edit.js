@@ -1,7 +1,7 @@
 /* modules/clinical-pricing-edit.js — 計價單：編輯器
    ‧ prPick：搜尋並選一個項目
    ‧ prComboEditor：連鎖組合（問題＋帶出項目的規則）——系統管理（公版）與「我的組合」（個人）共用
-   ‧ 系統管理「計價單設定」：表單版面（欄／分組／項目／停用）、公版組合、狀態對照、已停用項目
+   ‧ 系統管理「計價單設定」：表單版面（欄／分組／項目／停用）、一整串設定（快捷鍵）、狀態對照、已停用項目
    依賴：clinical-pricing.js、clinical-notes-edit.js（nqDrag 拖曳排序） */
 
 /* ───────── 項目挑選器 ───────── */
@@ -79,25 +79,42 @@ function prEdMsg(t){
 }
 var PR_EDBLK=null;   // 目前的連動規則編輯器有「選了數量卻沒填」的規則時，回傳提示文字（切換分頁前要先問）
 function prComboEditor(box,cfg){
-  var lk=!!cfg.link;   // 連動規則：每一項有「固定計價」＋「條件計價」兩塊；否則是一般公版組合／我的組合
-  var open=null,anchor=null;   // anchor＝{ci,top}：重畫後，第 ci 個組合的標題列要回到畫面上離頂端 top 的位置（展開／新增組合時，上方內容高度會變，不然畫面會亂跳）
+  var lk=!!cfg.link;   // 一整串設定（公版快捷鍵）：每一項有固定計價＋條件計價，標題列直接編輯；否則是「我的組合」那種簡單組合
+  var open=null,anchor=null,post=null;   // anchor＝{ci,top}：重畫後，第 ci 個的標題列要回到畫面上離頂端 top 的位置（展開／新增時，上方內容高度會變，不然畫面會亂跳）
+  var gf=lk?(PRA.gf||'all'):'all';       // 群組篩選：all＝全部、none＝未分組、其他＝群組 id
   function arr(){return cfg.get()||[];}
   function fls(){return cfg.folders?(cfg.folders.get()||[]):[];}
   function fall(){return fls().map(function(f){return {id:f.id,name:f.name,own:1};}).concat(cfg.folders&&cfg.folders.extra?cfg.folders.extra().map(function(f){return {id:f.id,name:f.name};}):[]);}
   function fname(id){var r=fall().filter(function(f){return f.id===id;})[0];return r?r.name:'';}
-  function syncFd(){   // 改資料夾名稱時，直接更新畫面上的文字（不重繪，才不會打字被打斷、也不會吃掉剛點的按鈕）
-    var fl=fall(),a=arr();
+  function setGf(v){gf=v;if(lk)PRA.gf=v;}
+  function vis(c){if(!lk||gf==='all')return true;if(gf==='none')return !c.gid||!fname(c.gid);return c.gid===gf;}
+  function syncFd(){   // 改群組名稱時，直接更新畫面上的文字（不重繪，才不會打字被打斷、也不會吃掉剛點的按鈕）
+    var fl=fall();
     box.querySelectorAll('select[data-f=cgid]').forEach(function(sel){for(var i=0;i<sel.options.length;i++){var o=sel.options[i];if(!o.value)continue;var f=fl.filter(function(x){return x.id===o.value;})[0];if(f)o.textContent=(f.own?'':'公版：')+(f.name||'（未命名）');}});
-    box.querySelectorAll('.pr-ce').forEach(function(el,i){var c=a[i],s=el.querySelector('.pr-cfd');if(s&&c&&c.gid)s.textContent='📁 '+fname(c.gid);});
+    box.querySelectorAll('[data-gn]').forEach(function(el){var n=fname(el.getAttribute('data-gn'));el.textContent='📁 '+(n||'（未命名）');});
   }
-  function folderSec(a){
-    var fl=fls(),h='<div class="pr-fsec"><div class="pr-ash">📁 資料夾（「我常用」裡像 iPhone 資料夾一樣收納組合，點開才看到裡面的組合）</div>';
-    if(!fl.length)h+='<div class="pr-hint" style="margin:4px 0 8px">還沒有資料夾。新增後，在下面每個組合裡選「放進資料夾」。</div>';
+  function grpHtml(a){   // 左邊「群組」欄：每個群組列出所屬的快捷鍵，點群組＝只看那一組，點快捷鍵＝直接展開編輯
+    var fl=fls(),h='<div class="pr-grph"><b>群組</b><button class="pr-add" data-a="addfd">＋新增群組</button></div>';
+    var nNone=a.filter(function(c){return !c.gid||!fname(c.gid);}).length;
+    h+='<button class="pr-gr'+(gf==='all'?' on':'')+'" data-a="gf" data-g="all"><span>全部</span><i>'+a.length+'</i></button>';
+    fl.forEach(function(f,fi){
+      var ms=a.map(function(c,ci){return {c:c,ci:ci};}).filter(function(x){return x.c.gid===f.id;});
+      h+='<div class="pr-gbox'+(gf===f.id?' on':'')+'"><div class="pr-grow"><button class="pr-gic" data-a="gf" data-g="'+prE(f.id)+'" aria-label="只看這個群組">📁</button><input class="pr-pi" data-f="fdname" data-fi="'+fi+'" value="'+prE(f.name||'')+'" placeholder="群組名稱"><i>'+ms.length+'</i><button class="pr-x" data-a="delfd" data-fi="'+fi+'" aria-label="刪除群組">✕</button></div>';
+      if(ms.length){h+='<div class="pr-gmem">'+ms.map(function(x){return '<div class="pr-gm"><button data-a="gopen" data-c="'+x.ci+'">'+prE(x.c.icon||'🧾')+' '+prE(x.c.name||'（未命名）')+'</button><button class="pr-x" data-a="gout" data-c="'+x.ci+'" aria-label="移出群組" title="移出這個群組">✕</button></div>';}).join('')+'</div>';}
+      var rest=a.map(function(c,ci){return {c:c,ci:ci};}).filter(function(x){return x.c.gid!==f.id;});
+      if(rest.length)h+='<select class="pr-cs pr-gadd" data-f="gadd" data-g="'+prE(f.id)+'"><option value="">＋加入快捷鍵…</option>'+rest.map(function(x){return '<option value="'+x.ci+'">'+prE(x.c.name||'（未命名）')+'</option>';}).join('')+'</select>';
+      h+='</div>';
+    });
+    h+='<button class="pr-gr'+(gf==='none'?' on':'')+'" data-a="gf" data-g="none"><span>（未分組）</span><i>'+nNone+'</i></button>';
+    return h;
+  }
+  function folderSec(a){   // 「我的組合」編輯頁用的群組區
+    var fl=fls(),h='<div class="pr-fsec"><div class="pr-ash">📁 群組</div>';
     fl.forEach(function(f,fi){
       var n=a.filter(function(c){return c.gid===f.id;}).length;
-      h+='<div class="pr-frow"><span class="pr-fico">📁</span><input class="pr-pi" style="flex:1" data-f="fdname" data-fi="'+fi+'" value="'+prE(f.name||'')+'" placeholder="資料夾名稱，例如：管路"><span class="pr-fcnt">'+n+' 個組合</span><button class="pr-x" data-a="delfd" data-fi="'+fi+'" aria-label="刪除資料夾">✕</button></div>';
+      h+='<div class="pr-frow"><span class="pr-fico">📁</span><input class="pr-pi" style="flex:1" data-f="fdname" data-fi="'+fi+'" value="'+prE(f.name||'')+'" placeholder="群組名稱，例如：管路"><span class="pr-fcnt">'+n+' 個組合</span><button class="pr-x" data-a="delfd" data-fi="'+fi+'" aria-label="刪除群組">✕</button></div>';
     });
-    return h+'<button class="pr-add" data-a="addfd">＋新增資料夾</button></div>';
+    return h+'<button class="pr-add" data-a="addfd">＋新增群組</button></div>';
   }
   /* —— 「選了數量卻沒填」：連動規則裡，選「數量」就一定要填數字（存成 qty:0 當作還沒填完），沒填完之前擋掉其他操作 —— */
   function isBad(r){return typeof r.qty==='number'&&!(r.qty>0)&&!(r.item&&prCq(r.item));}
@@ -116,24 +133,47 @@ function prComboEditor(box,cfg){
     var el=box.querySelector('.pr-lnum.bad');if(el)el.focus();
     return true;
   }
+  function gsel(c,ci){return '<select class="pr-cs pr-hg" data-f="cgid" data-c="'+ci+'" aria-label="群組"><option value="">（未分組）</option>'+fall().map(function(f){return '<option value="'+prE(f.id)+'"'+(c.gid===f.id?' selected':'')+'>'+(f.own?'':'公版：')+prE(f.name||'（未命名）')+'</option>';}).join('')+'</select>';}
   function render(){
     var a=arr(),h='';
     if(lk)PR_EDBLK=function(){return firstBad()?'「數量」還沒填數字，請先填好再切換':'';};
     if(cfg.note)h+='<div class="pr-hint">'+prE(cfg.note)+'</div>';
-    if(lk)h+='<div class="pr-alist" data-list="combos">';
-    else h+='<div class="pr-hint">組合＝「問幾個問題 → 依答案帶出一整組要計價的項目」。每個組合是一顆按鈕，會出現在計價頁的「我常用」。按住 ⋮⋮ 上下拖曳調整順序。</div>'+(cfg.folders?folderSec(a):'')+'<div class="pr-alist" data-list="combos">';
+    if(lk)h+='<div class="pr-setwrap"><aside class="pr-grp">'+grpHtml(a)+'</aside><div class="pr-setmain">';
+    else h+='<div class="pr-hint">組合＝「問幾個問題 → 依答案帶出一整組要計價的項目」。每個組合是一顆按鈕，會出現在計價頁的「我常用」。按住 ⋮⋮ 上下拖曳調整順序。</div>'+(cfg.folders?folderSec(a):'');
+    h+='<div class="pr-alist" data-list="combos">';
+    var shown=0;
     a.forEach(function(c,ci){
+      if(!vis(c))return;shown++;
       var o=open===c.id;
-      h+='<div class="pr-ce nq-sr"><div class="pr-ceh"><span class="nq-dh">⋮⋮</span><button class="pr-ceb" data-a="tog" data-c="'+ci+'">'+(lk?(c.chip?'📌':'🔗'):prE(c.icon||'🧾'))+' '+prE(c.name||'（未命名）')+(cfg.folders&&c.gid&&fname(c.gid)?'<small class="pr-cfd">📁 '+prE(fname(c.gid))+'</small>':'')+'<i>'+(o?'▾':'▸')+'</i></button>'
-        +(lk?'<span class="pr-hk"><label class="pr-ck2" title="病人頁「常用」那排會出現這顆按鈕，點一下把固定計價的項目列入這位病人的常規"><input type="checkbox" data-f="lchip" data-c="'+ci+'"'+(c.chip?' checked':'')+'>常用按鈕</label><label class="pr-ck2" title="在計價頁第一次記到「觸發項目」時自動啟動（固定計價直接加、條件計價跳出問題）"><input type="checkbox" data-f="ltr" data-c="'+ci+'"'+(c.tr?' checked':'')+'>觸發項目'+((c.trig||[]).length?'('+c.trig.length+')':'')+'</label></span>':'')
-        +'<button class="pr-x" data-a="dupc" data-c="'+ci+'" aria-label="複製">⧉</button><button class="pr-x" data-a="delc" data-c="'+ci+'" aria-label="刪除">✕</button></div>';
+      h+='<div class="pr-ce nq-sr" data-ci="'+ci+'"><div class="pr-ceh'+(lk&&o?' ed':'')+'">'+((lk&&gf!=='all')?'<span class="pr-dhx"></span>':'<span class="nq-dh">⋮⋮</span>');
+      if(lk&&o){   // 展開＝標題列就是編輯列：圖示／名稱／群組／常用按鈕／觸發項目
+        h+='<div class="pr-hmain"><input class="pr-pi pr-hic" data-f="icon" data-c="'+ci+'" value="'+prE(c.icon||'')+'" placeholder="🧾" maxlength="4" aria-label="圖示">'
+          +'<input class="pr-pi pr-hnm" data-f="name" data-c="'+ci+'" value="'+prE(c.name||'')+'" placeholder="名稱" aria-label="名稱">'
+          +gsel(c,ci)
+          +'<label class="pr-ck2 pr-hk1" title="病人頁「常用」那排會出現這顆按鈕，點一下把固定計價的項目列入這位病人的常規"><input type="checkbox" data-f="lchip" data-c="'+ci+'"'+(c.chip?' checked':'')+'>常用按鈕</label>'
+          +'<label class="pr-ck2 pr-hk1" title="在計價頁第一次記到「觸發項目」時自動啟動（固定計價直接加、條件計價跳出問題）"><input type="checkbox" data-f="ltr" data-c="'+ci+'"'+(c.tr?' checked':'')+'>觸發項目'+((c.trig||[]).length?'('+c.trig.length+')':'')+'</label></div>'
+          +'<button class="pr-ceb pr-ctog" data-a="tog" data-c="'+ci+'" aria-label="收合">▾</button>';
+      }else if(lk){   // 收合＝唯讀（只看摘要）
+        h+='<button class="pr-ceb" data-a="tog" data-c="'+ci+'"><span class="pr-cename"><span class="pr-ico">'+prE(c.icon||'🧾')+'</span> '+prE(c.name||'（未命名）')+'</span><span class="pr-bdgs">'
+          +(c.gid&&fname(c.gid)?'<small class="pr-bdg" data-gn="'+prE(c.gid)+'">📁 '+prE(fname(c.gid))+'</small>':'')
+          +(c.qk?'<small class="pr-bdg">我常用</small>':'')+(c.chip?'<small class="pr-bdg">常用按鈕</small>':'')+(c.tr?'<small class="pr-bdg">觸發項目'+((c.trig||[]).length?'×'+c.trig.length:'')+'</small>':'')
+          +'</span><i>▸</i></button>';
+      }else{
+        h+='<button class="pr-ceb" data-a="tog" data-c="'+ci+'">'+prE(c.icon||'🧾')+' '+prE(c.name||'（未命名）')+(cfg.folders&&c.gid&&fname(c.gid)?'<small class="pr-cfd" data-gn="'+prE(c.gid)+'">📁 '+prE(fname(c.gid))+'</small>':'')+'<i>'+(o?'▾':'▸')+'</i></button>';
+      }
+      h+='<button class="pr-x" data-a="dupc" data-c="'+ci+'" aria-label="複製">⧉</button><button class="pr-x" data-a="delc" data-c="'+ci+'" aria-label="刪除">✕</button></div>';
       if(o)h+=comboBody(c,ci);
       h+='</div>';
     });
-    h+='</div><button class="pr-add" data-a="addc">'+(lk?'＋新增項目':'＋新增組合')+'</button>';
+    if(lk&&!shown)h+='<div class="pr-hint" style="margin:8px 2px">這個群組還沒有快捷鍵：在左邊用「＋加入快捷鍵…」加入，或按下面新增。</div>';
+    h+='</div><button class="pr-add" data-a="addc">'+(lk?'＋新增快捷鍵':'＋新增組合')+'</button>';
     if(cfg.reset)h+='<button class="pr-link" data-a="reset">還原成程式預設</button>';
-    var an=anchor;anchor=null;
-    prSetHtml(box,h,an?function(){var el=box.querySelectorAll('.pr-ce')[an.ci];if(el){var d=el.getBoundingClientRect().top-an.top;if(Math.abs(d)>1)window.scrollBy(0,d);}}:null);
+    if(lk)h+='</div></div>';
+    var an=anchor,pp=post;anchor=null;post=null;
+    prSetHtml(box,h,(an||pp)?function(){
+      if(an){var el=box.querySelector('.pr-ce[data-ci="'+an.ci+'"]');if(el){var d=el.getBoundingClientRect().top-an.top;if(Math.abs(d)>1)window.scrollBy(0,d);}}
+      if(pp)pp();
+    }:null);
   }
   function qsHtml(c,ci){   // 問題卡片
     var h='';
@@ -146,7 +186,7 @@ function prComboEditor(box,cfg){
     });
     return h;
   }
-  function lkRow(c,ci,r,ri,L){   // 連動規則的一列：［項目］［勾/數量］［數字］✕（同一行，省空間）
+  function lkRow(c,ci,r,ri,L){   // 一列：［項目（縮短）］［勾/數量］［數字］［詢問數量 開關］✕（同一行，省空間）
     var it=r.item,rcq=!!(it&&prCq(it)),isAns=typeof r.qty==='string'&&r.qty.charAt(0)==='@',cond=L==='rules';
     var mode=isAns?r.qty:((r.qty==='auto'||rcq)?'ck':'n'),nv=(isAns||r.qty==='auto')?'':(r.qty>0?r.qty:''),bad=isBad(r);
     var nums=cond?(c.qs||[]).filter(function(q){return q.type==='num';}):[];
@@ -157,28 +197,32 @@ function prComboEditor(box,cfg){
     return '<div class="pr-qcard pr-lrow"><div class="pr-lr1">'
       +'<label class="pr-lri">'+cap('項目')+'<button class="pr-pickbtn" data-a="pickr" '+ds+'>'+(it?prE(prItemName(it)):'＋選擇項目')+'</button></label>'
       +'<label>'+cap('勾/數量')+'<select class="pr-cs" data-f="lmode" '+ds+'>'+opts.map(function(o){return '<option value="'+prE(o[0])+'"'+(mode===o[0]?' selected':'')+'>'+prE(o[1])+'</option>';}).join('')+'</select></label>'
-      +'<label>'+cap('數字')+'<input type="number" class="pr-pi pr-lnum'+(bad?' bad':'')+'" data-f="lnum" '+ds+' min="1" value="'+nv+'"'+(isAns?' disabled placeholder="—"':' placeholder="'+(mode==='n'?'必填':'選填')+'"')+'></label>'
+      +'<label>'+cap(isAns?'數字':'預設數字')+'<input type="number" class="pr-pi pr-lnum'+(bad?' bad':'')+'" data-f="lnum" '+ds+' min="1" value="'+nv+'"'+(isAns?' disabled placeholder="—"':' placeholder="'+(mode==='n'?'必填':'選填')+'"')+'></label>'
+      +(isAns?'':'<button type="button" class="pr-sw sm'+(r.ask?' on':'')+'" data-a="lask" '+ds+' role="switch" aria-checked="'+(r.ask?'true':'false')+'" title="開啟後，計價時會另外問這個項目要幾個（1～10，可略過；略過就用左邊的預設數字）"><i></i><span>詢問數量</span></button>')
       +'<span class="pr-cqt" style="'+(rcq?'':'display:none')+'" title="這個項目記成「勾＋數字」（✓2）。這是整個項目的設定，全系統一致">✓＋數字</span>'
       +'<button class="pr-x" data-a="delr" '+ds+' aria-label="刪除">✕</button></div>'
       +'<div class="pr-lbad"'+(bad?'':' style="display:none"')+'>選了「數量」就一定要填數字</div>'
       +(cond?prCondHtml(r['if'],c.qs||[],'r:'+ci+':'+ri,'什麼時候帶出'):'')+'</div>';
   }
   function comboBody(c,ci){
-    var h='<div class="pr-cebody"><div class="pr-qrow">'+(lk?'':'<label>圖示 <input class="pr-pi" style="width:56px" data-f="icon" data-c="'+ci+'" value="'+prE(c.icon||'')+'"></label>')+'<label style="flex:1">名稱 <input class="pr-pi" data-f="name" data-c="'+ci+'" value="'+prE(c.name||'')+'"></label></div>';
-    if(cfg.folders){
-      var fo=fall();
-      h+='<div class="pr-qrow"><label style="flex:1">放進資料夾 <select class="pr-cs" data-f="cgid" data-c="'+ci+'"><option value="">（不放資料夾）</option>'+fo.map(function(f){return '<option value="'+prE(f.id)+'"'+(c.gid===f.id?' selected':'')+'>'+(f.own?'':'公版：')+prE(f.name||'（未命名）')+'</option>';}).join('')+'</select></label></div>';
+    var h='<div class="pr-cebody">';
+    if(!lk){
+      h+='<div class="pr-qrow"><label>圖示 <input class="pr-pi" style="width:56px" data-f="icon" data-c="'+ci+'" value="'+prE(c.icon||'')+'"></label><label style="flex:1">名稱 <input class="pr-pi" data-f="name" data-c="'+ci+'" value="'+prE(c.name||'')+'"></label></div>';
+      if(cfg.folders){
+        h+='<div class="pr-qrow"><label style="flex:1">放進群組 '+gsel(c,ci)+'</label></div>';
+      }
     }
     if(lk){
       var hasCond=(c.qs||[]).length||(c.rules||[]).length;
+      h+='<label class="pr-ck2 pr-qkrow" title="勾了，這一項會是計價視窗「我常用」裡的一顆按鈕（固定計價＋條件計價一起帶出）"><input type="checkbox" data-f="lqk" data-c="'+ci+'"'+(c.qk?' checked':'')+'>顯示在計價頁「我常用」當按鈕</label>';
       if(c.tr)h+='<div class="pr-ash">觸發項目（記到其中任何一個就啟動）</div><div class="pr-trigs">'+(c.trig||[]).map(function(id,i){return '<span class="pr-tag">'+prE(prItemName(id))+'<button data-a="deltrig" data-c="'+ci+'" data-i="'+i+'">✕</button></span>';}).join('')+'<button class="pr-add" style="min-height:32px" data-a="addtrig" data-c="'+ci+'">＋加觸發項目</button></div>';
-      if(!c.chip&&!c.tr)h+='<div class="pr-hint pr-lkw">還沒有啟動方式：標題列勾「常用按鈕」或「觸發項目」，這一項才會用到。</div>';
+      if(!c.qk&&!c.chip&&!c.tr)h+='<div class="pr-hint pr-lkw">還沒有啟動方式：勾「顯示在我常用」、標題列的「常用按鈕」或「觸發項目」其中一個，這一項才會用到。</div>';
       h+='<div class="pr-lkh2"><b>📌 固定計價</b><small>不用詢問，選了直接計價。「勾」＝打勾；「勾」＋填數字＝✓2；「數量」＝記數量（要填）</small></div>';
       (c.fixed||[]).forEach(function(r,ri){h+=lkRow(c,ci,r,ri,'fixed');});
       h+='<button class="pr-add" data-a="addr" data-l="fixed" data-c="'+ci+'">＋加計價項目</button>';
       if(c.tr&&(c.fixed||[]).length)h+='<label class="pr-ck2" style="margin-top:8px;display:flex;gap:6px;align-items:center"><input type="checkbox" data-f="lconfirm" data-c="'+ci+'"'+(c.confirm?' checked':'')+'>觸發時，固定計價加入前先讓我確認（不勾＝直接自動加，可按「復原」）</label>';
-      h+='<div class="pr-lkh2"><b>🔗 條件計價</b><small>後續要確認的其他耗材：跳出問題，答完再帶出（靠「觸發項目」啟動）</small></div>';
-      if(hasCond&&!c.tr)h+='<div class="pr-hint pr-lkw">條件計價要靠「觸發項目」啟動：標題列勾「觸發項目」，再加一個項目。常用按鈕只會加固定計價的項目。</div>';
+      h+='<div class="pr-lkh2"><b>🔗 條件計價</b><small>後續要確認的其他耗材：跳出問題，答完再帶出</small></div>';
+      if(hasCond&&!c.tr&&!c.qk)h+='<div class="pr-hint pr-lkw">條件計價要靠「我常用」按鈕或「觸發項目」才會問。</div>';
       h+='<div class="pr-ash">① 問題（要跟護理師確認什麼）</div>'+qsHtml(c,ci)+'<button class="pr-add" data-a="addq" data-c="'+ci+'">＋新增問題</button>';
       h+='<div class="pr-ash">② 規則（依答案帶出哪些項目、幾個）</div>';
       (c.rules||[]).forEach(function(r,ri){h+=lkRow(c,ci,r,ri,'rules');});
@@ -201,27 +245,45 @@ function prComboEditor(box,cfg){
   }
   function save(a){cfg.set(a);}
   function RL(c,L){var k=(L==='fixed')?'fixed':'rules';c[k]=c[k]||[];return c[k];}
+  function openEntry(ci){   // 從左邊群組欄點快捷鍵：展開並捲到那一項
+    var a=arr(),c=a[ci];if(!c)return;
+    open=c.id;if(!vis(c))setGf(c.gid&&fname(c.gid)?c.gid:'all');
+    post=function(){var el=box.querySelector('.pr-ce[data-ci="'+ci+'"]');if(el)el.scrollIntoView({block:'start',behavior:'smooth'});};
+    render();
+  }
   box.onclick=function(e){
     var b=e.target.closest('[data-a]');if(!b||!box.contains(b))return;
     var d=b.dataset,act=d.a;
     if(blocked(function(bd){return act==='delr'&&(d.l||'rules')===bd.L&&+d.c===bd.ci&&+d.r===bd.ri;}))return;
     var a=arr(),ci=+d.c;
-    if(act==='addfd'){var fl=fls().slice();fl.push({id:prNewId(cfg.folders.prefix||'f',fl),name:'新資料夾'});cfg.folders.set(fl);render();return;}
-    if(act==='delfd'){var fl2=fls().slice(),fd=fl2[+d.fi];if(!fd)return;if(!confirm('刪除資料夾「'+fd.name+'」？\n裡面的組合不會被刪除，會回到「我常用」最外層。'))return;
-      fl2.splice(+d.fi,1);a.forEach(function(c){if(c.gid===fd.id)delete c.gid;});cfg.folders.set(fl2);save(a);render();return;}
+    if(act==='gf'){setGf((gf===d.g&&d.g!=='all')?'all':d.g);render();return;}
+    if(act==='gopen'){openEntry(ci);return;}
+    if(act==='gout'){delete a[ci].gid;save(a);render();return;}
+    if(act==='addfd'){var fl=fls().slice();fl.push({id:prNewId(cfg.folders.prefix||'f',fl),name:'新群組'});cfg.folders.set(fl);render();return;}
+    if(act==='delfd'){var fl2=fls().slice(),fd=fl2[+d.fi];if(!fd)return;if(!confirm('刪除群組「'+fd.name+'」？\n裡面的'+(lk?'快捷鍵':'組合')+'不會被刪除，會變成未分組。'))return;
+      fl2.splice(+d.fi,1);a.forEach(function(c){if(c.gid===fd.id)delete c.gid;});cfg.folders.set(fl2);save(a);if(gf===fd.id)setGf('all');render();return;}
     if(act==='tog'){var hd=b.closest('.pr-ce');anchor=hd?{ci:ci,top:hd.getBoundingClientRect().top}:null;open=open===a[ci].id?null:a[ci].id;render();return;}
-    if(act==='addc'){var nc=lk?{id:prNewId('l',cfg.allIds?cfg.allIds():a),name:'新項目',chip:1,trig:[],fixed:[],qs:[],rules:[]}:{id:prNewId('c',a.concat(cfg.pub||[])),name:'新組合',icon:'🧾',qs:[],rules:[]};a.push(nc);open=nc.id;anchor={ci:a.length-1,top:90};save(a);render();return;}
-    if(act==='delc'){if(!confirm('刪除'+(lk?'連動規則':'組合')+'「'+a[ci].name+'」？'))return;a.splice(ci,1);save(a);render();return;}
-    if(act==='dupc'){var cp=prClone(a[ci]);cp.id=prNewId(lk?'l':'c',cfg.allIds?cfg.allIds():a.concat(cfg.pub||[]));cp.name+='（複製）';a.splice(ci+1,0,cp);save(a);render();return;}
+    if(act==='addc'){
+      var nc=lk?{id:prNewId('l',a),name:'新快捷鍵',icon:'🧾',qk:1,trig:[],fixed:[],qs:[],rules:[]}:{id:prNewId('c',a.concat(cfg.pub||[])),name:'新組合',icon:'🧾',qs:[],rules:[]};
+      if(lk&&gf!=='all'&&gf!=='none')nc.gid=gf;
+      a.push(nc);open=nc.id;anchor={ci:a.length-1,top:90};save(a);render();return;}
+    if(act==='delc'){if(!confirm('刪除'+(lk?'快捷鍵':'組合')+'「'+a[ci].name+'」？'))return;a.splice(ci,1);save(a);render();return;}
+    if(act==='dupc'){var cp=prClone(a[ci]);cp.id=prNewId(lk?'l':'c',a.concat(cfg.pub||[]));cp.name+='（複製）';a.splice(ci+1,0,cp);save(a);render();return;}
     if(act==='reset'){if(!confirm('還原成程式預設？目前的組合都會被覆蓋。'))return;cfg.reset();render();return;}
     var c=a[ci];
     if(act==='addtrig'){prPick(function(id){var a2=arr(),cc=a2[ci];cc.trig=cc.trig||[];if(cc.trig.indexOf(id)<0)cc.trig.push(id);cc.tr=1;save(a2);render();},'選擇觸發項目（記到它就啟動）');return;}
     if(act==='deltrig'){c.trig.splice(+d.i,1);save(a);render();return;}
+    if(act==='lask'){   // 「詢問數量」開關：開＝計價時另外問這項要幾個（1～10，可略過）；勾模式要問數字，所以項目記成「勾＋數字」
+      var lr0=RL(c,d.l)[+d.r];if(!lr0)return;
+      if(lr0.ask)delete lr0.ask;else lr0.ask=1;
+      if(lr0.item&&(lr0.qty==='auto'||prCq(lr0.item)))prSetCq(lr0.item,!!lr0.ask||(typeof lr0.qty==='number'&&lr0.qty>0));
+      save(a);render();return;
+    }
     if(act==='addq'){c.qs=c.qs||[];c.qs.push({id:prNewId('q',c.qs),label:'',type:'yn'});}
     else if(act==='delq'){var qid=c.qs[+d.q].id;c.qs.splice(+d.q,1);(c.rules||[]).forEach(function(r){stripQ(r['if'],qid,r);});c.qs.forEach(function(q){if(q.show)stripQ2(q,qid);});}
     else if(act==='addr'){RL(c,d.l).push({item:'',qty:lk?'auto':1});}
     else if(act==='delr')RL(c,d.l).splice(+d.r,1);
-    else if(act==='pickr'){var L0=d.l;prPick(function(id){var a2=arr();RL(a2[ci],L0)[+d.r].item=id;save(a2);render();});return;}
+    else if(act==='pickr'){var L0=d.l;prPick(function(id){var a2=arr(),pr=RL(a2[ci],L0)[+d.r];pr.item=id;if(lk&&pr.ask&&(pr.qty==='auto'||prCq(id)))prSetCq(id,true);save(a2);render();});return;}
     save(a);render();
   };
   // 刪問題時，把用到該問題的條件一併拿掉
@@ -248,7 +310,7 @@ function prComboEditor(box,cfg){
   };
   // 改問題文字／選項後，只就地更新相關下拉選單（不重畫整個編輯器，才不會吃掉使用者下一個點擊）
   function patch(c,ci,qi){
-    var q=c.qs[qi],ce=box.querySelectorAll('.pr-ce')[ci];if(!ce)return;
+    var q=c.qs[qi],ce=box.querySelector('.pr-ce[data-ci="'+ci+'"]');if(!ce)return;
     [].forEach.call(ce.querySelectorAll('select[data-f=q] option'),function(o){if(o.value===q.id)o.textContent=q.label||'（未命名問題）';});
     [].forEach.call(ce.querySelectorAll('select[data-f=rmode] option,select[data-f=lmode] option'),function(o){if(o.value==='@'+q.id)o.textContent='＝「'+(q.label||'數字題')+'」的答案';});
     if(q.type==='choice'||q.type==='multi'){
@@ -262,7 +324,9 @@ function prComboEditor(box,cfg){
   box.onchange=function(e){
     var t=e.target,f=t.dataset&&t.dataset.f,a=arr();
     if(blocked(function(bd){return f==='lnum'&&(t.dataset.l||'rules')===bd.L&&+t.dataset.c===bd.ci&&+t.dataset.r===bd.ri;})){render();return;}
-    if(f==='cgid'){var cc=a[+t.dataset.c];if(t.value)cc.gid=t.value;else delete cc.gid;save(a);render();return;}
+    if(f==='cgid'){var cc=a[+t.dataset.c];if(t.value)cc.gid=t.value;else delete cc.gid;save(a);var ac=box.querySelector('.pr-ce[data-ci="'+t.dataset.c+'"]');anchor=ac?{ci:+t.dataset.c,top:ac.getBoundingClientRect().top}:null;render();return;}
+    if(f==='gadd'){var gi=+t.value;if(a[gi]){a[gi].gid=t.dataset.g;save(a);}render();return;}
+    if(f==='lqk'){var lq=a[+t.dataset.c];lq.qk=t.checked?1:0;save(a);render();return;}
     if(f==='lchip'){var lc2=a[+t.dataset.c];if(t.checked)lc2.chip=1;else delete lc2.chip;save(a);render();return;}
     if(f==='ltr'){   // 標題列「觸發項目」：勾了才出現「＋加觸發項目」；取消會清掉已加的觸發項目
       var lt=a[+t.dataset.c];
@@ -272,14 +336,14 @@ function prComboEditor(box,cfg){
     }
     if(f==='lmode'){   // 勾／數量／跟著觸發數量
       var lr=RL(a[+t.dataset.c],t.dataset.l)[+t.dataset.r],v=t.value,ne=t.closest('.pr-lr1').querySelector('[data-f=lnum]'),n=Math.max(0,Math.round(+ne.value)||0);
-      if(v==='ck'){lr.qty=n>0?n:'auto';if(lr.item)prSetCq(lr.item,n>0);}
+      if(v==='ck'){lr.qty=n>0?n:'auto';if(lr.item)prSetCq(lr.item,n>0||!!lr.ask);}
       else if(v==='n'){lr.qty=n>0?n:0;if(lr.item)prSetCq(lr.item,false);}
-      else lr.qty=v;
+      else{lr.qty=v;delete lr.ask;}
       save(a);render();var bad=box.querySelector('.pr-lnum.bad');if(bad)bad.focus();return;
     }
     if(f==='lnum'){   // 離開數字格：「勾」有填數字＝這個項目記成 ✓＋數字（全系統一致）；沒填＝只有勾
       var nr=RL(a[+t.dataset.c],t.dataset.l)[+t.dataset.r],row=t.closest('.pr-lr1'),md=row.querySelector('[data-f=lmode]').value;
-      if(md==='ck'&&nr.item)prSetCq(nr.item,typeof nr.qty==='number'&&nr.qty>0);
+      if(md==='ck'&&nr.item)prSetCq(nr.item,(typeof nr.qty==='number'&&nr.qty>0)||!!nr.ask);
       var tg=row.querySelector('.pr-cqt');if(tg)tg.style.display=(nr.item&&prCq(nr.item))?'':'none';
       return;
     }
@@ -306,7 +370,7 @@ function prComboEditor(box,cfg){
 }
 
 /* ───────── 系統管理：計價單設定 ───────── */
-var PRA={tab:'form',col:0,openG:null};
+var PRA={tab:'form',col:0,openG:null,gf:'all'};
 function togglePrAdmin(){
   var b=document.getElementById('prAdminBody'),ar=document.getElementById('prAdminArrow');if(!b)return;
   var open=b.style.display==='none';b.style.display=open?'block':'none';if(ar)ar.textContent=open?'▾':'▸';
@@ -315,13 +379,12 @@ function togglePrAdmin(){
 function prAdminRender(){
   var b=document.getElementById('prAdminBody');if(!b)return;
   PR_EDBLK=null;
-  var tabs=[['form','表單版面'],['combo','公版組合'],['link','連動規則'],['stop','已停用項目'],['cal','列印校正']];
+  var tabs=[['form','表單版面'],['set','一整串設定'],['stop','已停用項目'],['cal','列印校正']];
   b.innerHTML='<div class="pr-seg" style="margin-bottom:12px;flex-wrap:wrap">'+tabs.map(function(t){return '<button data-adm="'+t[0]+'" class="'+(PRA.tab===t[0]?'on':'')+'">'+t[1]+'</button>';}).join('')+'</div><div id="prAdminTab"></div>';
   b.onclick=function(e){var x=e.target.closest('[data-adm]');if(x){var m=PR_EDBLK&&PR_EDBLK();if(m){prEdMsg(m);return;}PRA.tab=x.dataset.adm;prAdminRender();}};
   var box=document.getElementById('prAdminTab');
   if(PRA.tab==='form')prFormEditor(box);
-  else if(PRA.tab==='combo')prComboEditor(box,{get:prPubCombos,set:function(a){lsSet(PR_COMBO_KEY,JSON.stringify(a));},reset:function(){lsRemove(PR_COMBO_KEY);},pub:[],folders:{prefix:'f',get:prPubFolders,set:function(a){lsSet(PR_FOLDER_KEY,JSON.stringify(a));}},note:'這是「公版」，所有使用者共用；每個人還可以在自己的計價頁再加自己的組合。'});
-  else if(PRA.tab==='link')prLinkAdmin(box);
+  else if(PRA.tab==='set')prSetAdmin(box);
   else if(PRA.tab==='cal')prCalAdmin(box);
   else prStopList(box);
 }
@@ -330,12 +393,15 @@ function prAdminRender(){
 function prFormSave(f){f.lay=2;lsSet(PR_FORM_KEY,JSON.stringify(f));}
 function prRefs(id){
   var r={combos:[],links:[],st:[],rt:0};
-  prPubCombos().forEach(function(c){if((c.rules||[]).some(function(x){return x.item===id;}))r.combos.push(c.name);});
-  prLkAll().forEach(function(l){var inR=function(x){return x.item===id;};if((l.trig||[]).indexOf(id)>=0||(l.fixed||[]).some(inR)||(l.rules||[]).some(inR))r.links.push(l.name);});
+  prSetAll().forEach(function(e){
+    var inR=function(x){return x.item===id;};
+    if((e.fixed||[]).some(inR)||(e.rules||[]).some(inR))r.combos.push(e.name);
+    if((e.trig||[]).indexOf(id)>=0)r.links.push(e.name);
+  });
   for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(k&&k.indexOf(PR_U_PREFIX)===0){try{var u=JSON.parse(localStorage.getItem(k));Object.keys(u.pts||{}).forEach(function(p){if(((u.pts[p].rt)||[]).some(function(x){return x.id===id;}))r.rt++;});}catch(e){}}}
   return r;
 }
-function prRefText(r){var t=[];if(r.combos.length)t.push('組合：'+r.combos.join('、'));if(r.links&&r.links.length)t.push('連動規則：'+r.links.join('、'));if(r.st.length)t.push('常用：'+r.st.join('、'));if(r.rt)t.push(r.rt+' 位病人的常規');return t.join('；');}
+function prRefText(r){var t=[];if(r.combos.length)t.push('快捷鍵：'+r.combos.join('、'));if(r.links&&r.links.length)t.push('觸發項目：'+r.links.join('、'));if(r.st.length)t.push('常用：'+r.st.join('、'));if(r.rt)t.push(r.rt+' 位病人的常規');return t.join('；');}
 function prFormEditor(box){
   function F(){return prClone(prForm());}
   function render(){
@@ -412,12 +478,12 @@ function prSetCq(id,on){   // 項目層級的「勾＋數字」開關（存在�
   f.cols.forEach(function(c){c.groups.forEach(function(g){(g.items||[]).forEach(function(it){if(it.id===id){if(on)it.cq=1;else delete it.cq;}});});});
   prFormSave(f);
 }
-function prLinkAdmin(box){
-  box.innerHTML='<div class="pr-hint">這是「公版」，所有使用者共用。「常用按鈕」和「連動規則」合在這一頁：每一項（例如「大量」「抽痰」）裡面有兩塊——<b>固定計價</b>＝不用詢問、選了就直接計價；<b>條件計價</b>＝後續要確認的其他耗材。標題列勾「常用按鈕」會出現在病人頁；勾「觸發項目」＝在計價頁記到它時自動啟動。</div>'
+function prSetAdmin(box){
+  box.innerHTML='<div class="pr-hint">這是「公版」，所有使用者共用。每一個<b>快捷鍵</b>（例如「大量」「抽痰」）可以是計價頁「我常用」的按鈕、病人頁「常用」的按鈕，也可以在記到「觸發項目」時自動啟動。點開才能編輯；裡面分 <b>固定計價</b>（不用詢問，選了直接計價）和 <b>條件計價</b>（後續要確認的其他耗材）。</div>'
     +'<div id="prLkBox"></div>'
-    +'<button class="pr-link" id="prLkReset">還原成程式預設（目前所有項目都會被覆蓋）</button>';
-  prComboEditor(document.getElementById('prLkBox'),{link:true,pub:[],allIds:prLkAll,get:prLkAll,set:prLkSaveAll});
-  document.getElementById('prLkReset').onclick=function(){if(PR_EDBLK&&PR_EDBLK()){prEdMsg(PR_EDBLK());return;}if(!confirm('還原成程式預設？目前所有項目（含常用按鈕）都會被覆蓋。'))return;lsRemove(PR_LINK_KEY);lsRemove(PR_COMMON_KEY);prAdminRender();};
+    +'<button class="pr-link" id="prSetReset">還原成程式預設（目前所有快捷鍵都會被覆蓋）</button>';
+  prComboEditor(document.getElementById('prLkBox'),{link:true,pub:[],get:prSetAll,set:prSetSave,folders:{prefix:'f',get:prPubFolders,set:function(a){lsSet(PR_FOLDER_KEY,JSON.stringify(a));}}});
+  document.getElementById('prSetReset').onclick=function(){if(PR_EDBLK&&PR_EDBLK()){prEdMsg(PR_EDBLK());return;}if(!confirm('還原成程式預設？目前所有快捷鍵（含常用按鈕、觸發項目）都會被覆蓋。'))return;prSetReset();prAdminRender();};
 }
 
 /* —— 已停用項目（另外列表，並顯示哪裡還在用） —— */

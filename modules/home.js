@@ -13,6 +13,7 @@ function showHome(){
   var lbl=m?m.replace('-','年')+'月':'';
   var el=document.getElementById('homeMonthLabel');
   if(el)el.textContent=lbl;
+  renderBulletin();
 }
 function showModule(mod){
   document.getElementById('home-screen-app').style.display='none';
@@ -119,3 +120,35 @@ function toggleAccordion(idx){
   }
 }
 /* ── MONTH / PASS ── */
+
+/* ── 首頁公佈欄 ──
+   存在 ward_bulletin（JSON：{t:內容, ts:最後修改時間}）。lsSet 會自動同步 Firebase，所以全部使用者看到同一份。 */
+const KEY_BULLETIN='ward_bulletin';
+var _bbEditing=false;
+function bbGet(){try{var o=JSON.parse(ls(KEY_BULLETIN)||'null');if(o&&typeof o.t==='string')return o;}catch(e){}return {t:'',ts:0};}
+function bbEsc(s){return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function bbLink(s){return bbEsc(s).replace(/(https?:\/\/[^\s<>"']+)/g,function(u){return '<a href="'+u+'" target="_blank" rel="noopener">'+u+'</a>';});}
+function bbTime(ts){if(!ts)return '';var d=new Date(ts),p=function(n){return n<10?'0'+n:n;};return d.getFullYear()+'/'+p(d.getMonth()+1)+'/'+p(d.getDate())+' '+p(d.getHours())+':'+p(d.getMinutes());}
+function renderBulletin(){
+  var box=document.getElementById('homeBB');if(!box)return;
+  if(_bbEditing)return;   // 正在編輯時，別被同步更新蓋掉打到一半的字
+  var b=bbGet();
+  box.innerHTML='<div class="bb-h"><b>📌 公佈欄</b><button class="bb-btn" onclick="bbEdit()">✏️ 編輯</button></div>'
+    +'<div class="bb-body" id="bbBody">'+(b.t.trim()?bbLink(b.t):'<span class="bb-empty">目前沒有公告，按右上角「編輯」新增。</span>')+'</div>'
+    +(b.ts?'<div class="bb-ts">最後更新：'+bbTime(b.ts)+'</div>':'');
+}
+function bbEdit(){
+  var box=document.getElementById('homeBB');if(!box)return;
+  _bbEditing=true;
+  box.innerHTML='<div class="bb-h"><b>📌 公佈欄</b></div><textarea class="bb-ta" id="bbTa" placeholder="輸入要給大家看的公告…">'+bbEsc(bbGet().t)+'</textarea>'
+    +'<div class="bb-act"><button class="bb-btn" onclick="bbCancel()">取消</button><button class="bb-btn pri" onclick="bbSave()">儲存</button></div>';
+  var ta=document.getElementById('bbTa');if(ta){ta.focus();ta.setSelectionRange(ta.value.length,ta.value.length);}
+}
+function bbSave(){
+  var ta=document.getElementById('bbTa');if(!ta)return;
+  var t=ta.value.replace(/\s+$/,'');
+  lsSet(KEY_BULLETIN,JSON.stringify({t:t,ts:t?Date.now():0}));
+  _bbEditing=false;renderBulletin();
+}
+function bbCancel(){_bbEditing=false;renderBulletin();}
+try{renderBulletin();}catch(e){}   // 先用本機資料畫出來（Firebase 同步完成後 _fbOnSync 會再更新）

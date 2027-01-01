@@ -303,3 +303,56 @@ span.pr-cal{border:none;background:none;margin:0}
 .pr-bi.on{border-color:#67e8f9;background:#ecfeff}
 .pr-bi.on .ck{color:#0e7490}
 .pr-bi small{margin-left:auto;font-size:12px;font-weight:600;color:#64748b;white-space:nowrap}
+
+.pr-qopts{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.pr-qopts .pr-opt{padding:12px 0;text-align:center;font-size:18px;font-weight:800}
+.pr-skipq{width:100%;margin-top:10px;color:#64748b}
+
+/* ── 一整串設定（公版快捷鍵）：左邊群組欄＋右邊快捷鍵清單；展開時標題列就是編輯列 ── */
+.pr-setwrap{display:grid;grid-template-columns:250px minmax(0,1fr);gap:14px;align-items:start}
+@media(max-width:980px){.pr-setwrap{grid-template-columns:1fr}}
+.pr-setmain{min-width:0}
+.pr-grp{position:sticky;top:8px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:6px;max-height:calc(100vh - 24px);overflow:auto}
+@media(max-width:980px){.pr-grp{position:static;max-height:none}}
+.pr-grph{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:15px;color:#0e7490}
+.pr-grph .pr-add{min-height:32px;padding:0 10px;font-size:13px;margin:0}
+.pr-gr{display:flex;justify-content:space-between;align-items:center;width:100%;padding:8px 10px;border:1px solid #e2e8f0;border-radius:10px;background:#fff;font-size:14px;font-weight:700;color:#334155;cursor:pointer;text-align:left}
+.pr-gr.on,.pr-gbox.on{border-color:#0e7490;background:#ecfeff}
+.pr-gr i,.pr-grow i{font-style:normal;font-size:12px;color:#64748b;font-weight:700}
+.pr-gbox{border:1px solid #e2e8f0;border-radius:10px;background:#fff;padding:6px 6px 8px}
+.pr-grow{display:flex;align-items:center;gap:4px}
+.pr-grow .pr-pi{flex:1;min-width:0;height:32px;padding:0 8px;font-weight:700}
+.pr-gic{border:none;background:none;font-size:18px;cursor:pointer;padding:2px}
+.pr-gmem{margin:4px 0 4px 4px;display:flex;flex-direction:column;gap:3px}
+.pr-gm{display:flex;align-items:center;gap:2px}
+.pr-gm>button:first-child{flex:1;min-width:0;text-align:left;border:none;background:#f1f5f9;border-radius:8px;padding:6px 8px;font-size:13px;font-weight:600;color:#0f172a;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pr-gm>button:first-child:hover{background:#e0f2fe}
+.pr-gadd{width:100%;margin-top:4px;font-size:13px}
+.pr-gm .pr-x,.pr-grow .pr-x{width:26px;height:26px;font-size:13px}
+.pr-dhx{display:inline-block;width:14px;flex:none}
+.pr-ceh.ed{flex-wrap:wrap;gap:6px;padding:6px 6px 6px 0;background:#f0f9ff;border-radius:9px}
+.pr-ceh .pr-hic{width:48px;text-align:center;font-size:18px;padding:0}
+.pr-ceh .pr-hnm{flex:1 1 150px;min-width:120px;font-weight:800;font-size:15px}
+.pr-ceh .pr-hg{flex:0 1 130px;height:38px}
+.pr-hk1{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;font-size:12.5px;font-weight:700;color:#334155;cursor:pointer}
+.pr-hk1 input{margin:0;cursor:pointer}
+.pr-ctog{flex:0 0 auto!important;padding:4px 10px!important;color:#64748b}
+.pr-cename{white-space:nowrap}
+.pr-bdgs{display:flex;gap:4px;flex-wrap:wrap;margin:0 auto 0 10px;align-items:center}
+.pr-bdg{font-size:11.5px;font-weight:700;color:#0e7490;background:#ecfeff;border:1px solid #a5f3fc;border-radius:10px;padding:1px 7px;white-space:nowrap}
+.pr-qkrow{display:flex;align-items:center;gap:6px;margin:2px 0 10px;font-size:13.5px;font-weight:700;color:#334155;cursor:pointer}
+.pr-sw.sm{font-size:12.5px;padding:0 2px;gap:5px;align-self:flex-end;margin-bottom:6px;white-space:nowrap}
+.pr-sw.sm i{width:38px;height:23px;border-radius:12px}
+.pr-sw.sm i::after{width:19px;height:19px}
+.pr-sw.sm.on i::after{transform:translateX(15px)}
+
+.pr-hmain{flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+.pr-ceh.ed{flex-wrap:nowrap;align-items:flex-start}
+.pr-ceh.ed .pr-x,.pr-ceh.ed .pr-ctog{margin-top:2px}
+.pr-lr1 .pr-lri{flex:1 1 150px;max-width:250px;min-width:150px}
+.pr-lr1 select.pr-cs{min-width:84px;max-width:150px}
+.pr-lr1 .pr-lnum{width:64px}
+.pr-ceh .pr-hnm{flex:1 1 100px;min-width:90px}
+.pr-ceh .pr-hg{flex:0 1 112px;min-width:90px}
+.pr-ceh .pr-hic{width:44px;flex:none}
+.pr-hmain{gap:6px 8px}
