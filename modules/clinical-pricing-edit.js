@@ -81,6 +81,8 @@ var PR_EDBLK=null;   // 目前的連動規則編輯器有「選了數量卻沒�
 function prComboEditor(box,cfg){
   var lk=!!cfg.link;   // 一整串設定（公版快捷鍵）：每一項有固定計價＋條件計價，標題列直接編輯；否則是「我的組合」那種簡單組合
   var open=null,anchor=null,post=null;   // anchor＝{ci,top}：重畫後，第 ci 個的標題列要回到畫面上離頂端 top 的位置（展開／新增時，上方內容高度會變，不然畫面會亂跳）
+  var gcol=(function(){try{return JSON.parse(ls('local_pr_gcol')||'{}')||{};}catch(_){return {};}})();   // 側邊群組的收合狀態（只存在這台裝置）
+  function gcolSet(id,v){if(v)gcol[id]=1;else delete gcol[id];lsSet('local_pr_gcol',JSON.stringify(gcol));}
   var gf=lk?(PRA.gf||'all'):'all';       // 群組篩選：all＝全部、none＝未分組、其他＝群組 id
   function arr(){return cfg.get()||[];}
   function fls(){return cfg.folders?(cfg.folders.get()||[]):[];}
@@ -99,10 +101,11 @@ function prComboEditor(box,cfg){
     h+='<button class="pr-gr'+(gf==='all'?' on':'')+'" data-a="gf" data-g="all"><span>全部</span><i>'+a.length+'</i></button>';
     fl.forEach(function(f,fi){
       var ms=a.map(function(c,ci){return {c:c,ci:ci};}).filter(function(x){return x.c.gid===f.id;});
-      h+='<div class="pr-gbox'+(gf===f.id?' on':'')+'"><div class="pr-grow"><button class="pr-gic" data-a="gf" data-g="'+prE(f.id)+'" aria-label="只看這個群組">📁</button><input class="pr-pi" data-f="fdname" data-fi="'+fi+'" value="'+prE(f.name||'')+'" placeholder="群組名稱"><i>'+ms.length+'</i><button class="pr-x" data-a="delfd" data-fi="'+fi+'" aria-label="刪除群組">✕</button></div>';
-      if(ms.length){h+='<div class="pr-gmem">'+ms.map(function(x){return '<div class="pr-gm"><button data-a="gopen" data-c="'+x.ci+'">'+prE(x.c.icon||'🧾')+' '+prE(x.c.name||'（未命名）')+'</button><button class="pr-x" data-a="gout" data-c="'+x.ci+'" aria-label="移出群組" title="移出這個群組">✕</button></div>';}).join('')+'</div>';}
+      var cl=!!gcol[f.id];
+      h+='<div class="pr-gbox'+(gf===f.id?' on':'')+(cl?' cl':'')+'"><div class="pr-grow"><span class="pr-gdh" title="按住上下拖曳，調整群組順序" aria-label="拖曳調整順序">⋮⋮</span><button class="pr-gtri" data-a="gtog" data-g="'+prE(f.id)+'" aria-expanded="'+(cl?'false':'true')+'" aria-label="'+(cl?'展開':'收合')+'群組">'+(cl?'▸':'▾')+'</button><button class="pr-gic" data-a="gf" data-g="'+prE(f.id)+'" aria-label="只看這個群組">📁</button><input class="pr-pi" data-f="fdname" data-fi="'+fi+'" value="'+prE(f.name||'')+'" placeholder="群組名稱"><i>'+ms.length+'</i><button class="pr-x" data-a="delfd" data-fi="'+fi+'" aria-label="刪除群組">✕</button></div>';
+      if(!cl&&ms.length){h+='<div class="pr-gmem">'+ms.map(function(x){return '<div class="pr-gm"><button data-a="gopen" data-c="'+x.ci+'">'+prE(x.c.icon||'🧾')+' '+prE(x.c.name||'（未命名）')+'</button><button class="pr-x" data-a="gout" data-c="'+x.ci+'" aria-label="移出群組" title="移出這個群組">✕</button></div>';}).join('')+'</div>';}
       var rest=a.map(function(c,ci){return {c:c,ci:ci};}).filter(function(x){return x.c.gid!==f.id;});
-      if(rest.length)h+='<select class="pr-cs pr-gadd" data-f="gadd" data-g="'+prE(f.id)+'"><option value="">＋加入快捷鍵…</option>'+rest.map(function(x){return '<option value="'+x.ci+'">'+prE(x.c.name||'（未命名）')+'</option>';}).join('')+'</select>';
+      if(!cl&&rest.length)h+='<select class="pr-cs pr-gadd" data-f="gadd" data-g="'+prE(f.id)+'"><option value="">＋加入快捷鍵…</option>'+rest.map(function(x){return '<option value="'+x.ci+'">'+prE(x.c.name||'（未命名）')+'</option>';}).join('')+'</select>';
       h+='</div>';
     });
     h+='<button class="pr-gr'+(gf==='none'?' on':'')+'" data-a="gf" data-g="none"><span>（未分組）</span><i>'+nNone+'</i></button>';
@@ -112,7 +115,7 @@ function prComboEditor(box,cfg){
     var fl=fls(),h='<div class="pr-fsec"><div class="pr-ash">📁 群組</div>';
     fl.forEach(function(f,fi){
       var n=a.filter(function(c){return c.gid===f.id;}).length;
-      h+='<div class="pr-frow"><span class="pr-fico">📁</span><input class="pr-pi" style="flex:1" data-f="fdname" data-fi="'+fi+'" value="'+prE(f.name||'')+'" placeholder="群組名稱，例如：管路"><span class="pr-fcnt">'+n+' 個組合</span><button class="pr-x" data-a="delfd" data-fi="'+fi+'" aria-label="刪除群組">✕</button></div>';
+      h+='<div class="pr-frow"><span class="pr-gdh" title="按住上下拖曳，調整群組順序" aria-label="拖曳調整順序">⋮⋮</span><span class="pr-fico">📁</span><input class="pr-pi" style="flex:1" data-f="fdname" data-fi="'+fi+'" value="'+prE(f.name||'')+'" placeholder="群組名稱，例如：管路"><span class="pr-fcnt">'+n+' 個組合</span><button class="pr-x" data-a="delfd" data-fi="'+fi+'" aria-label="刪除群組">✕</button></div>';
     });
     return h+'<button class="pr-add" data-a="addfd">＋新增群組</button></div>';
   }
@@ -257,6 +260,7 @@ function prComboEditor(box,cfg){
     if(blocked(function(bd){return act==='delr'&&(d.l||'rules')===bd.L&&+d.c===bd.ci&&+d.r===bd.ri;}))return;
     var a=arr(),ci=+d.c;
     if(act==='gf'){setGf((gf===d.g&&d.g!=='all')?'all':d.g);render();return;}
+    if(act==='gtog'){gcolSet(d.g,!gcol[d.g]);render();return;}
     if(act==='gopen'){openEntry(ci);return;}
     if(act==='gout'){delete a[ci].gid;save(a);render();return;}
     if(act==='addfd'){var fl=fls().slice();fl.push({id:prNewId(cfg.folders.prefix||'f',fl),name:'新群組'});cfg.folders.set(fl);render();return;}
@@ -366,6 +370,9 @@ function prComboEditor(box,cfg){
     blocked(null);
   });
   nqDrag(box,function(list,from,pos){if(blocked(null))return;var a=arr(),m=a.splice(from,1)[0];a.splice(pos,0,m);save(a);render();});
+  if(cfg.folders||lk)nqDrag(box,function(list,from,pos){   // 群組也能拖曳調整順序（順序同時影響計價頁「我常用」裡的群組排列）
+    if(blocked(null))return;var fl=fls().slice(),m=fl.splice(from,1)[0];if(!m)return;fl.splice(pos,0,m);cfg.folders.set(fl);render();
+  },{h:'.pr-gdh',r:lk?'pr-gbox':'pr-frow',key:'grp'});
   render();
 }
 

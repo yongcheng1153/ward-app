@@ -356,3 +356,57 @@ span.pr-cal{border:none;background:none;margin:0}
 .pr-ceh .pr-hg{flex:0 1 112px;min-width:90px}
 .pr-ceh .pr-hic{width:44px;flex:none}
 .pr-hmain{gap:6px 8px}
+
+/* 群組：收合三角形＋拖曳把手 */
+.pr-setwrap{grid-template-columns:270px minmax(0,1fr)}
+@media(max-width:980px){.pr-setwrap{grid-template-columns:1fr}}
+.pr-gdh{flex:0 0 auto;width:16px;align-self:stretch;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-size:13px;letter-spacing:-3px;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+.pr-gtri{flex:0 0 auto;width:22px;height:28px;border:none;background:none;padding:0;color:#64748b;font-size:14px;cursor:pointer;border-radius:6px}
+.pr-gtri:hover{background:#e2e8f0;color:#0e7490}
+.pr-gbox.cl .pr-grow{margin-bottom:0}
+.pr-gbox{position:relative}
+.pr-gbox.nq-drop{box-shadow:0 -3px 0 #0e7490}
+.pr-gbox.nq-drop-end{box-shadow:0 3px 0 #0e7490}
+.pr-gbox.nq-dragging{z-index:6;opacity:.92;box-shadow:0 8px 22px rgba(15,23,42,.3);background:#ecfeff}
+.pr-frow{position:relative}
+.pr-frow.nq-drop{box-shadow:0 -3px 0 #0e7490}
+.pr-frow.nq-drop-end{box-shadow:0 3px 0 #0e7490}
+.pr-frow.nq-dragging{z-index:6;opacity:.92;box-shadow:0 8px 22px rgba(15,23,42,.3);background:#ecfeff}
+
+/* 核對清單：這天沒有任何項目時，展開顯示一塊空白 */
+.pr-dayempty{min-height:52px}
+
+/* ── 計價視窗新流程：精靈三按鈕、名單摘要、單選列 ── */
+.pr-wzb{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.pr-wzb .pr-btn{flex:1 1 92px;min-width:0;height:44px;padding:0 10px;white-space:nowrap}
+.pr-wzb .pr-btn:first-child{flex:0 0 auto}
+.pr-it.pick:hover{background:#f0f9ff}
+.pr-it.pick .pr-nm{flex:1;min-width:0}
+.pr-rtag{flex:none;font-size:11.5px;font-weight:800;color:#0e7490;background:#ecfeff;border:1px solid #a5f3fc;border-radius:10px;padding:1px 8px;white-space:nowrap}
+.pr-sb .pr-bi{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;margin-bottom:6px;border:1px solid #e2e8f0;border-radius:10px;background:#f8fafc;cursor:default;font-size:14.5px}
+.pr-sb .pr-bi small{color:#0e7490;font-weight:800;font-size:13px;white-space:nowrap}
+.pr-sb .pr-bi em{display:block;font-style:normal;font-size:11.5px;font-weight:600;color:#b45309;margin-top:1px}
+
+/* ───── v24：計價視窗左右兩欄（左＝貨架、右＝購物籃） ───── */
+.pr-pbox.two{max-width:1120px;height:min(94%,900px)}
+.pr-pcols{flex:1 1 auto;min-height:0;display:flex}
+.pr-pcols .pr-pl{flex:1 1 56%;min-width:0;overflow-y:auto;padding:12px 14px;background:#eef2f7}
+.pr-pcols .pr-pr{flex:0 0 42%;max-width:460px;min-width:320px;overflow-y:auto;padding:12px 14px;background:#f8fafc;border-left:1px solid #cbd5e1}
+.pr-gh2{cursor:default}
+.pr-stg .pr-it,.pr-recd .pr-it{padding-left:6px}
+.pr-drh{flex:none;width:22px;text-align:center;color:#94a3b8;font-size:16px;letter-spacing:-2px;cursor:grab;touch-action:none;user-select:none;align-self:center}
+.pr-drh:hover{color:#0e7490}
+.pr-stgr.nq-drop{box-shadow:0 -3px 0 #0e7490}
+.pr-stgr.nq-drop-end{box-shadow:0 3px 0 #0e7490}
+.pr-stgr.nq-dragging{z-index:6;opacity:.92;box-shadow:0 8px 22px rgba(15,23,42,.3);background:#ecfeff;position:relative}
+.pr-stg .pr-more,.pr-recd .pr-more{flex:none}
+.pr-rtag.in{background:#dcfce7;color:#166534}
+.pr-it.pick .pr-ck,.pr-it.pick .pr-qb{flex:none;margin-left:6px}
+.pr-recd{margin-top:12px}
+@media(max-width:760px){
+  .pr-pbox.two{max-width:100%;height:96%}
+  .pr-pcols{flex-direction:column;overflow-y:auto}
+  .pr-pcols .pr-pl,.pr-pcols .pr-pr{flex:none;max-width:none;min-width:0;overflow:visible;border-left:0}
+  .pr-pcols .pr-pr{border-top:1px solid #cbd5e1}
+}
+.pr-stg .pr-qn,.pr-recd .pr-qn{min-width:24px;text-align:center}

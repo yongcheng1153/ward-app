@@ -4,12 +4,14 @@
    依賴：clinical-notes.js */
 
 /* ───────── 拖曳排序：按住 ⋮⋮ 上下拖，放開後呼叫 done(清單元素, 原位置, 新位置)；只能在同一清單內移動 ───────── */
-function nqDrag(box,done){
-  box.onpointerdown=function(e){
-    var hd=e.target.closest&&e.target.closest('.nq-dh');if(!hd||!box.contains(hd))return;
+function nqDrag(box,done,opt){
+  /* opt（選填）：{h:把手選擇器, r:列的 class, key:識別名}。給 key 時用 addEventListener（同一個 box 可以有好幾組拖曳，例如清單＋側邊群組），不給就維持原本的 box.onpointerdown */
+  var H=(opt&&opt.h)||'.nq-dh',R=(opt&&opt.r)||'nq-sr';
+  var fn=function(e){
+    var hd=e.target.closest&&e.target.closest(H);if(!hd||!box.contains(hd))return;
     e.preventDefault();
-    var row=hd.closest('.nq-sr'),list=row.parentNode;
-    var rows=[].slice.call(list.children).filter(function(c){return c.classList.contains('nq-sr');});
+    var row=hd.closest('.'+R),list=row.parentNode;
+    var rows=[].slice.call(list.children).filter(function(c){return c.classList.contains(R);});
     var from=rows.indexOf(row),others=rows.filter(function(r){return r!==row;});
     var startY=e.clientY,lastY=startY,scrolled=0,pos=from,timer=null,sp=null;
     for(var n=list.parentNode;n&&n!==document.body;n=n.parentNode){var o=getComputedStyle(n).overflowY;if((o==='auto'||o==='scroll')&&n.scrollHeight>n.clientHeight){sp=n;break;}}
@@ -41,6 +43,8 @@ function nqDrag(box,done){
     hd.addEventListener('pointermove',mv);hd.addEventListener('pointerup',end);hd.addEventListener('pointercancel',end);
     upd();
   };
+  if(opt&&opt.key){box._nqk=box._nqk||{};if(box._nqk[opt.key])box.removeEventListener('pointerdown',box._nqk[opt.key]);box._nqk[opt.key]=fn;box.addEventListener('pointerdown',fn);}
+  else box.onpointerdown=fn;
 }
 
 /* ───────── 「出現條件」小介面（單一條件：某題 是／不是 某答案） ───────── */
