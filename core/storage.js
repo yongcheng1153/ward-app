@@ -33,6 +33,7 @@ window._fbOnSync = function(){
     if(typeof renderA==='function') renderA();
     if(typeof renderAStats==='function') renderAStats();
     if(typeof renderReportCheckLights==='function') renderReportCheckLights();
+    if(typeof renderBulletin==='function') renderBulletin();
     // B組目前分頁也同步更新
     if(typeof renderBTab==='function') renderBTab();
     else {

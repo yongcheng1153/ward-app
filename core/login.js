@@ -69,6 +69,7 @@ function doInit(){
   if(!ls(KEY_NURSE_LIST))lsSet(KEY_NURSE_LIST,JSON.stringify(DEFAULT_NURSES));
   if(!ls(KEY_DX_LIST))lsSet(KEY_DX_LIST,JSON.stringify(DEFAULT_DX));
   updateMonthDisplay(); updateAdminPassDisplay(); updateDischargedCount(); initPasteHandlers();
+  if(typeof renderBulletin==='function')renderBulletin();
   window.addEventListener('resize', updateAHeaderTop);
   var pi=document.getElementById('passInput');
   if(pi){pi.addEventListener('keydown',function(e){if(e.key==='Enter')doLogin();});pi.focus();}
