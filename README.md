@@ -167,3 +167,25 @@ DART 紀錄產生器。病人來自交班單負責名單；GCS、氧氣取自交
 - 視窗底部「完成」左邊多一個 iOS 風格開關「常規?」（`#prPopRtSw`、`data-act="pop-rt"`，狀態 `PR.popRt`，每次開視窗預設關閉，就地切換不重畫）。
 - 視窗開著時，`prRecSet` 會記下這次「數量變多」的項目（`PR.popNew`，只記目前日期／病人，數量回到 0 就移除；沒上 ✗ 不算）。
 - 按「完成」（`data-act="pop-done"`；✕／Esc 仍是單純關閉）：開關關著＝直接關閉；開著＝`prPopRtCands()` 找出「這次新增、還有記、且還不在常規」的項目 → `prOpenRtBatch` 跳「納入常規」視窗（`PR.m.batch`）：項目可逐一取消勾選、共用一個頻率（每天／每 N 天／指定星期）、開始日、截止日（`prMFreqHtml` 與單項常規視窗共用）。每個項目怎麼記由當天記錄決定（`prRtSpec`）：勾＋數字項目＝✓n、一般數量＝每日 ×n、打勾＝上處置。按「納入常規」＝`prMSaveBatch` 寫入並關閉計價視窗；「取消」回到計價視窗。沒有新增項目或都已在常規時，只跳提示然後關閉。
+
+## v23：計價「一整串設定」（快捷鍵）＋首頁公佈欄
+
+### 一整串設定（取代「公版組合」＋「連動規則」）
+- 系統管理 → 計價單設定 → **一整串設定**。每一筆是一個**快捷鍵**，資料存在 `ward_pr_set`（`PR_SET_KEY`），格式：
+  `{id,name,icon,gid,qk,chip,tr,trig[],fixed[],qs[],rules[],confirm}`
+  - `qk`＝顯示在計價視窗「我常用」當按鈕（舊組合 `qk:1`；舊常用／舊連動轉入的 `qk:0`；新增預設 `1`）。
+  - `chip`＝病人頁「常用」那排的按鈕（點一下把**固定計價**項目列入常規）。
+  - `tr`＋`trig[]`＝觸發項目（在計價頁第一次記到就啟動：固定計價直接加、條件計價跳問題）。
+  - `fixed[]`＝固定計價 `{item,qty,ask?}`；`qs[]`＋`rules[]`＝條件計價（問題＋規則，規則可有 `ask`）。
+  - `gid`＝所屬群組（群組仍存在 `ward_pr_folders`，個人的在 `u.folders`）。
+- **舊資料自動轉換**：`ward_pr_set` 不存在時，`prSetAll()` 會從舊的 `ward_pr_combos`／`ward_pr_links`／`ward_pr_common` 組出清單（讀取不寫入；第一次在後台儲存才寫 `ward_pr_set`）。「還原成程式預設」`prSetReset()` 會把新舊所有 key 一起清掉。
+- 衍生函式（clinical-pricing.js）：`prPubCombos()`（`qk` 的項目→我常用）、`prPubLinks()`（有觸發項目的）、`prChips()`（`chip` 且有固定計價的）、`prChipItems(c)`、`prAsCombo(e)`、`prAskify(c)`。
+- 編輯畫面（clinical-pricing-edit.js `prComboEditor` 的 `link:true` 模式 ＋ `prSetAdmin`）：
+  - 收合＝唯讀（只顯示圖示、名稱、群組、標籤）；**展開時標題列直接變成編輯列**：圖示／名稱／群組／☐常用按鈕／☐觸發項目。勾「觸發項目」才會出現「＋加觸發項目」。
+  - 左邊「**群組**」欄（＋新增群組）：列出每個群組底下的快捷鍵，可點開直接編輯、✕ 移出群組、用下拉加入；點群組名稱＝右邊清單只看該群組（篩選中不能拖曳排序，新增的快捷鍵會自動放進該群組）。
+- **詢問數量開關**（規則列「預設數字」旁的切換開關）：`ask:1`＝計價時另外問這個項目要幾個。執行時 `prAskify()` 把它展開成一題 `qty` 問題（`id:'_ask<n>'`）：按鈕 1～10＋「略過（用預設）」；略過＝用該列「預設數字」（勾模式沒填數字＝只打勾）。`prRunCombo` 用 `r.dflt` 處理略過。常用按鈕（chip）含有詢問數量的固定計價時，點下去會先問數量再列入常規。
+
+### 首頁公佈欄
+- `index.html` 的 `#homeBB`（`.home-grid` 三欄：選項維持置中、公佈欄在右側；視窗 ≤1100px 時改排在選項下方）。
+- `modules/home.js`：`renderBulletin / bbEdit / bbSave / bbCancel`，資料 `ward_bulletin`＝`{t:內容,ts:時間}`，走 `lsSet` 所以會同步 Firebase（所有人看到同一份）。編輯中收到同步更新不會蓋掉打到一半的文字；網址會自動變連結；內容一律跳脫（不會執行 HTML）。
+- `core/login.js` doInit、`core/storage.js` `_fbOnSync` 會呼叫 `renderBulletin()`。
