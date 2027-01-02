@@ -1,7 +1,7 @@
 /* modules/sat-report.js — 報表形成專區：成大滿意度調查（輸入畫面＋匯出 Excel）
    資料結構與計算在 sat-model.js，Excel 產生在 sat-xlsx.js（需要 vendor/jszip.min.js，匯出時才載入）。
    手機優先：數字用 −／＋ 按鈕，輸入後自動儲存（雲端 key＝ward_sat，全部人共用）。 */
-var _satD=null,_satView='home',_satY=0,_satQ=1,_satTimer=null,_satSel={},_satPickTab='p1';
+var _satD=null,_satView='home',_satTab='q',_satOpen=null,_satY=0,_satQ=1,_satTimer=null,_satSel={};
 
 function satEsc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 function satRocYear(){return new Date().getFullYear()-1911;}
@@ -17,7 +17,7 @@ function satSave(){if(_satTimer)clearTimeout(_satTimer);_satTimer=setTimeout(sat
 function satFlush(){if(_satTimer)satSaveNow();}
 function satYearRange(){var d=satLoad(),ys=Object.keys(d.rec).map(function(k){return satParseQk(k).y;});var mn=Math.min.apply(null,ys.concat([satRocYear()])),mx=Math.max.apply(null,ys.concat([satRocYear()]));return {mn:mn,mx:mx};}
 
-/* 本季存檔後，自動把這季加進圖（一）／圖（七）的期別名單（只加一次；之後在「圖表期別挑選」可取消） */
+/* 本季存檔後，自動把這季加進圖（一）／圖（七）的期別名單（只加一次；之後在左側分層表可取消打勾） */
 function satEnsure(qk){
   var d=satLoad(),r=d.rec[qk];if(!r)return;var p=satParseQk(qk),label=p.y+'年Q'+p.q;
   if(r.moved!=null&&r.appt!=null&&r.back!=null&&!d.p1.some(function(x){return x.qk===qk;}))d.p1.push({id:'n'+Date.now()+'a',label:label,qk:qk,inc:1});
@@ -25,23 +25,29 @@ function satEnsure(qk){
 
 /* ══════ 入口 ══════ */
 function renderSatReport(){
-  _satD=null;_satView='home';
+  _satD=null;_satView='home';_satTab='q';
   if(!_satY)_satY=satRocYear();
   satRender();}
 function satRender(){
   var el=document.getElementById('stats-content');if(!el)return;
-  var h='<div class="sat-wrap">';
-  if(_satView==='home')h+=satHomeHtml();
-  else if(_satView==='edit')h+=satEditHtml();
-  else h+=satPickHtml();
-  el.innerHTML=h+'</div>';
-  if(_satView==='edit')satLive();}
+  var t0=document.getElementById('sat-tree'),sc=t0?t0.scrollTop:0,h;
+  if(_satView==='edit')h='<div class="sat-wrap">'+satEditHtml()+'</div>';
+  else h='<div class="sat-wrap sat-home">'+satHomeHtml()+'</div>';
+  el.innerHTML=h;
+  if(_satView==='edit')satLive();
+  else{var t1=document.getElementById('sat-tree');if(t1){t1.scrollTop=sc;satTreeAfter();}}}
 
-/* ══════ 首頁：年度＋四個季別 ══════ */
+/* ══════ 首頁：分頁（季度區／評鑑區） ══════ */
 function satHomeHtml(){
+  var h='<div class="sat-toptabs"><button class="'+(_satTab==='q'?'on':'')+'" onclick="satTab(\'q\')">季度區</button><button class="'+(_satTab==='e'?'on':'')+'" onclick="satTab(\'e\')">評鑑區</button></div>';
+  if(_satTab==='e')return h+'<div class="sat-wip"><div class="sat-wip-i">🚧</div><div>施工中</div></div>';
+  return h+'<div class="sat-cols"><div class="sat-tree" id="sat-tree">'+satTreeInner()+'</div><div class="sat-ctr">'+satSeasonHtml()+'</div><div class="sat-prev" id="sat-prev">'+satPreviewInner()+'</div></div>';}
+function satTab(t){satFlush();_satTab=t;satRender();}
+
+/* ══════ 季度區中央：年度＋四個季別＋匯出 ══════ */
+function satSeasonHtml(){
   var d=satLoad(),y=_satY,rg=satYearRange(),h='';
   h+='<div class="sat-yearbar"><button class="sat-nav" onclick="satYear(-1)"'+(y<=rg.mn?' disabled':'')+'>‹</button><div class="sat-year">'+y+' 年</div><button class="sat-nav" onclick="satYear(1)"'+(y>=rg.mx?' disabled':'')+'>›</button></div>';
-  h+='<div class="sat-hint">每 3 個月一季，一整年（4 季）匯出成一個 Excel 檔，每季一張工作表。點季別輸入資料。</div>';
   var can=[];
   for(var q=1;q<=4;q++){
     var k=satQk(y,q),r=d.rec[k]||{},has=satHasSurvey(r),any=Object.keys(r).length>0;
@@ -55,9 +61,7 @@ function satHomeHtml(){
     if(has){can.push(q);var on=_satSel[y+'_'+q]!==false;h+='<label class="sat-exp"><input type="checkbox" '+(on?'checked ':'')+'onchange="satSel('+q+',this.checked)"> 匯出這一季</label>';}
     h+='</div>';}
   var n=can.filter(function(q){return _satSel[y+'_'+q]!==false;}).length;
-  h+='<div class="sat-actions"><button class="btn btn-primary sat-big" onclick="satExport()"'+(n?'':' disabled')+'>📊 匯出 '+y+'年 Excel（'+n+' 張工作表）</button>';
-  h+='<button class="btn sat-big" onclick="satPick()">📌 圖表挑選（期別／年度）</button></div>';
-  h+='<div class="sat-hint">圖(一)(七)的期別、圖(二)～(五)的年度，都是整份共用一份勾選名單；匯出某一季時，期別會自動只到那一季為止。</div>';
+  h+='<div class="sat-actions"><button class="btn btn-primary sat-big" onclick="satExport()"'+(n?'':' disabled')+'>📊 匯出 '+y+'年 Excel（'+n+' 張工作表）</button></div>';
   return h;}
 function satYear(dx){satFlush();_satY+=dx;satRender();}
 function satSel(q,on){_satSel[_satY+'_'+q]=on;satRender();}
@@ -116,60 +120,89 @@ document.addEventListener('click',function(e){
   var inp=document.getElementById(b.getAttribute('data-t'));if(!inp)return;
   var v=inp.value===''?0:+inp.value;v=Math.max(0,v+(+b.getAttribute('data-d')));inp.value=v;satOnInput(inp);});
 
-/* ══════ 圖表挑選：圖(一)(七) 的期別、圖(二)～(五) 的年度 ══════ */
-function satPickHtml(){
-  var d=satLoad(),h='',t=_satPickTab;
-  h+='<div class="sat-edtop"><button class="btn" onclick="satHome()">← 回季別</button><div class="sat-edtitle">圖表挑選</div></div>';
-  h+='<div class="sat-tabs">'
-    +'<button class="'+(t==='p1'?'on':'')+'" onclick="satPickTab(\'p1\')">圖(一)<br><small>期別</small></button>'
-    +'<button class="'+(t==='p7'?'on':'')+'" onclick="satPickTab(\'p7\')">圖(七)<br><small>期別</small></button>'
-    +'<button class="'+(t==='yr'?'on':'')+'" onclick="satPickTab(\'yr\')">圖(二)～(五)<br><small>年度</small></button></div>';
-  if(t==='yr')return h+satYearPickHtml(d);
-  var list=d[t];
-  h+='<div class="sat-hint">打勾的期別才會畫進圖，順序自動依時間排列。這份名單整份共用；匯出某一季時，季別資料只會到那一季為止。主管想拿掉某幾個月，取消打勾就好。</div>';
-  list.forEach(function(p){
-    var vals='',q=p.qk?d.rec[p.qk]:null;
-    if(t==='p1'){var m=q?q.moved:p.moved,a=q?q.appt:p.appt,b=q?q.back:p.back;vals='轉入 '+(m==null?'—':m)+'　預約 '+(a==null?'—':a)+'　回診 '+(b==null?'—':b);}
-    else{var a2=q?q.appt2:p.a2,b2=q?q.back2:p.b2;vals='預約第二次 '+(a2==null?'—':a2)+'　回診 '+(b2==null?'—':b2);}
-    h+='<div class="sat-pk"><div class="sat-pkmain"><label class="sat-pkchk"><input type="checkbox" '+(p.inc?'checked ':'')+'onchange="satPickInc(\''+p.id+'\',this.checked)"><span class="sat-pklab">'+satEsc(p.label)+'</span></label>';
-    h+='<div class="sat-pkv">'+vals+(p.qk?' <em>（'+satQLabel(satParseQk(p.qk).y,satParseQk(p.qk).q).replace(/^\d+年/,'')+'資料）</em>':'')+'</div></div>';
-    h+='<div class="sat-pkb">';
-    if(!p.qk)h+='<button class="sat-mini" onclick="satPickEdit(\''+p.id+'\')">✏️</button>';
-    h+='<button class="sat-mini del" onclick="satPickDel(\''+p.id+'\')">🗑</button></div></div>';});
-  h+='<div class="sat-actions"><button class="btn sat-big" onclick="satPickAdd()">＋ 新增一個期別（自己輸入數字）</button></div>';
-  return h;}
-/* 圖(二)～(五)：年度勾選（沒勾的年度不畫；匯出某年度的檔時，該年度本身一定會畫） */
-function satYearPickHtml(d){
-  var ys=satAllYears(d),ex=d.yex||[],h='';
-  h+='<div class="sat-hint">打勾的年度才會畫進圖(二)轉入人數、圖(三)預約門診人數、圖(四)回診人數、圖(五)回診率。匯出某一年度的檔時，那一年一定會畫，不受勾選影響；圖(六)是文字，不受影響。名單整份共用。</div>';
+/* ══════ 左側分層表：圖(一)期別、圖(七)期別、圖(二)～(五)年度（打勾＝畫進調查表；右側即時預覽） ══════ */
+var SAT_GRP={p1:{t:'圖(一) 期別',pv:'pv-c1'},p7:{t:'圖(七) 期別',pv:'pv-c7'},yr:{t:'圖(二)～(五) 年度',pv:'pv-c2'}};
+function satIsWide(){return window.innerWidth>=1100;}
+function satYearList(d){var ys=satAllYears(d).slice();if(ys.indexOf(_satY)<0){ys.push(_satY);ys.sort(function(a,b){return a-b;});}return ys;}
+/* 預覽畫到哪一季：這一年最後一份「匯出中」的季別，沒有就取最後有資料的季，再沒有就第 4 季（跟匯出的截止規則一致） */
+function satPrevQ(d){
+  var y=_satY,best=0,q,r;
+  for(q=1;q<=4;q++)if(satHasSurvey(d.rec[satQk(y,q)])&&_satSel[y+'_'+q]!==false)best=q;
+  if(best)return best;
+  for(q=1;q<=4;q++){r=d.rec[satQk(y,q)];if(r&&Object.keys(r).length)best=q;}
+  return best||4;}
+function satTreeInner(){
+  var d=satLoad(),pq=satPrevQ(d),h='';
+  if(!_satOpen){var w=satIsWide();_satOpen={p1:w,p7:w,yr:w};}
+  ['p1','p7'].forEach(function(g){
+    var list=d[g],n=list.filter(function(p){return p.inc;}).length,rows='';
+    list.forEach(function(p){
+      var q=p.qk?d.rec[p.qk]:null,vals,later=!!(p.qk&&!satBefore(p.qk,_satY,pq));
+      if(g==='p1'){var m=q?q.moved:p.moved,a=q?q.appt:p.appt,b=q?q.back:p.back;vals='轉入 '+(m==null?'—':m)+'　預約 '+(a==null?'—':a)+'　回診 '+(b==null?'—':b);}
+      else{var a2=q?q.appt2:p.a2,b2=q?q.back2:p.b2;vals='預約第二次 '+(a2==null?'—':a2)+'　回診 '+(b2==null?'—':b2);}
+      rows+='<div class="sat-tr'+(p.inc?'':' off')+(later?' later':'')+'"><label class="sat-trl"><input type="checkbox" data-fk="'+g+':'+p.id+'" '+(p.inc?'checked ':'')+'onchange="satPickInc(\''+g+'\',\''+p.id+'\',this.checked)"><span class="sat-trn">'+satEsc(p.label)+'</span></label>'
+        +'<span class="sat-tra">'+(p.qk?'':'<button class="sat-mini" title="修改" onclick="satPickEdit(\''+g+'\',\''+p.id+'\')">✏️</button>')+'<button class="sat-mini del" title="刪除" onclick="satPickDel(\''+g+'\',\''+p.id+'\')">🗑</button></span>'
+        +'<div class="sat-trv">'+vals+(p.qk?'　<em>季別資料</em>':'')+(later?'　<em class="lt">晚於預覽季別，不畫</em>':'')+'</div></div>';});
+    if(!list.length)rows='<div class="sat-tre">（還沒有期別）</div>';
+    rows+='<button class="sat-tadd" onclick="satPickAdd(\''+g+'\')">＋ 新增期別</button>';
+    h+=satGrpHtml(g,n,list.length,rows);});
+  var ys=satYearList(d),ex=d.yex||[],yrows='',yn=0;
   ys.forEach(function(y){
+    var cur=y===_satY,on=cur||ex.indexOf(y)<0,later=y>_satY;if(on)yn++;
     var mv=0,ap=0,bk=0;for(var q=1;q<=4;q++){var r=d.rec[satQk(y,q)];if(r){mv+=+r.moved||0;ap+=+r.appt||0;bk+=+r.back||0;}}
-    h+='<div class="sat-pk"><div class="sat-pkmain"><label class="sat-pkchk"><input type="checkbox" '+(ex.indexOf(y)<0?'checked ':'')+'onchange="satYearInc('+y+',this.checked)"><span class="sat-pklab">'+y+' 年</span></label>'
-      +'<div class="sat-pkv">全年　轉入 '+mv+'　預約 '+ap+'　回診 '+bk+'</div></div></div>';});
+    yrows+='<div class="sat-tr'+(on?'':' off')+(later?' later':'')+'"><label class="sat-trl"><input type="checkbox" data-fk="yr:'+y+'" '+(on?'checked ':'')+(cur?'disabled ':'')+'onchange="satYearInc('+y+',this.checked)"><span class="sat-trn">'+y+' 年</span></label>'
+      +'<div class="sat-trv">全年　轉入 '+mv+'　預約 '+ap+'　回診 '+bk+(cur?'　<em>目前年度，一定會畫</em>':'')+(later?'　<em class="lt">晚於 '+_satY+' 年，不畫</em>':'')+'</div></div>';});
+  h+=satGrpHtml('yr',yn,ys.length,yrows);
   return h;}
-function satYearInc(y,on){var d=satLoad();d.yex=(d.yex||[]).filter(function(v){return v!==y;});if(!on)d.yex.push(y);satSaveNow();}
-function satPickTab(t){_satPickTab=t;satRender();}
-function satPickFind(id){var l=satLoad()[_satPickTab];if(!l)return null;for(var i=0;i<l.length;i++)if(l[i].id===id)return {l:l,i:i,p:l[i]};return null;}
-function satPickInc(id,on){var f=satPickFind(id);if(f){f.p.inc=on?1:0;satSaveNow();}}
-function satPickDel(id){var f=satPickFind(id);if(!f)return;if(!confirm('刪除期別「'+f.p.label+'」？'+(f.p.qk?'\n（季別資料不會刪除，只是從圖的名單移除；之後重新儲存該季才會再自動加入）':'')))return;f.l.splice(f.i,1);satSaveNow();satRender();}
-function satPickAdd(){
+function satGrpHtml(g,n,total,rows){
+  var st=n===0?'none':(n===total?'all':'some'),open=_satOpen[g];
+  return '<div class="sat-tg'+(open?' open':'')+'" id="sat-tg-'+g+'"><div class="sat-tgh" onclick="satTog(\''+g+'\')"><span class="sat-chev">▸</span>'
+    +'<input type="checkbox" class="sat-tgc" data-fk="g:'+g+'" data-st="'+st+'" '+(st==='all'?'checked ':'')+'onclick="event.stopPropagation()" onchange="satGrpAll(\''+g+'\',this.checked)" title="全選／全不選">'
+    +'<span class="sat-tgt">'+SAT_GRP[g].t+'</span><span class="sat-cnt">'+n+' / '+total+'</span></div><div class="sat-tgb">'+rows+'</div></div>';}
+function satTreeAfter(){   // 群組核取方塊的「部分選取」狀態只能用程式設定
+  var l=document.querySelectorAll('#sat-tree .sat-tgc');
+  for(var i=0;i<l.length;i++)l[i].indeterminate=l[i].getAttribute('data-st')==='some';}
+function satPreviewInner(){
+  var d=satLoad(),c;
+  try{c=satChartsAll(satModel(d,_satY,satPrevQ(d)));}catch(e){console.error(e);return '<div class="sat-tre">圖表預覽載入失敗</div>';}
+  function w(id,svg,wide){return '<div class="sat-pv'+(wide?' wide':'')+'" id="'+id+'">'+svg+'</div>';}
+  return w('pv-c1',c.c1,1)+w('pv-c2',c.mx[0])+w('pv-c3',c.mx[1])+w('pv-c4',c.mx[2])+w('pv-c5',c.mx[3])+w('pv-c7',c.c7,1);}
+/* 改了勾選／名單之後，只更新左表和右側預覽（捲動位置與焦點保留） */
+function satRefresh(fk){
+  var tr=document.getElementById('sat-tree'),pv=document.getElementById('sat-prev');
+  if(!tr||!pv){satRender();return;}
+  var sc=tr.scrollTop;tr.innerHTML=satTreeInner();pv.innerHTML=satPreviewInner();tr.scrollTop=sc;satTreeAfter();
+  if(fk){var e=tr.querySelector('[data-fk="'+fk+'"]');if(e&&e.focus)try{e.focus({preventScroll:true});}catch(x){}}}
+function satTog(g){
+  if(!_satOpen)_satOpen={};_satOpen[g]=!_satOpen[g];
+  var el=document.getElementById('sat-tg-'+g);if(el)el.classList.toggle('open',!!_satOpen[g]);
+  if(_satOpen[g]&&satIsWide()){var pv=document.getElementById(SAT_GRP[g].pv);if(pv&&pv.scrollIntoView)pv.scrollIntoView({behavior:'smooth',block:'nearest'});}}
+function satGrpAll(g,on){
+  var d=satLoad();
+  if(g==='yr')d.yex=on?[]:satYearList(d).filter(function(y){return y!==_satY;});
+  else d[g].forEach(function(p){p.inc=on?1:0;});
+  satSaveNow();satRefresh('g:'+g);}
+function satYearInc(y,on){var d=satLoad();d.yex=(d.yex||[]).filter(function(v){return v!==y;});if(!on)d.yex.push(y);satSaveNow();satRefresh('yr:'+y);}
+function satPickFind(g,id){var l=satLoad()[g];if(!l)return null;for(var i=0;i<l.length;i++)if(l[i].id===id)return {l:l,i:i,p:l[i]};return null;}
+function satPickInc(g,id,on){var f=satPickFind(g,id);if(f){f.p.inc=on?1:0;satSaveNow();satRefresh(g+':'+id);}}
+function satPickDel(g,id){var f=satPickFind(g,id);if(!f)return;if(!confirm('刪除期別「'+f.p.label+'」？'+(f.p.qk?'\n（季別資料不會刪除，只是從圖的名單移除；之後重新儲存該季才會再自動加入）':'')))return;f.l.splice(f.i,1);satSaveNow();satRefresh();}
+function satPickAdd(g){
   var lab=prompt('期別名稱（例如 114年08月，請寫成「年」＋「月」才會自動排到正確位置）：');if(lab==null||!lab.trim())return;
   var o={id:'n'+Date.now(),label:lab.trim(),inc:1};
-  if(_satPickTab==='p1'){var m=prompt('轉入人數：','0'),a=prompt('預約門診人數：','0'),b=prompt('回診人數：','0');if(m==null||a==null||b==null)return;o.moved=+m||0;o.appt=+a||0;o.back=+b||0;}
+  if(g==='p1'){var m=prompt('轉入人數：','0'),a=prompt('預約門診人數：','0'),b=prompt('回診人數：','0');if(m==null||a==null||b==null)return;o.moved=+m||0;o.appt=+a||0;o.back=+b||0;}
   else{var a2=prompt('預約第二次回診人次：','0'),b2=prompt('回診人次：','0');if(a2==null||b2==null)return;o.a2=+a2||0;o.b2=+b2||0;}
-  var l=satLoad()[_satPickTab];l.push(o);satPSort(l);satSaveNow();satRender();}
-function satPickEdit(id){
-  var f=satPickFind(id);if(!f)return;var p=f.p;
+  var l=satLoad()[g];l.push(o);satPSort(l);if(_satOpen)_satOpen[g]=true;satSaveNow();satRefresh(g+':'+o.id);}
+function satPickEdit(g,id){
+  var f=satPickFind(g,id);if(!f)return;var p=f.p;
   var lab=prompt('期別名稱：',p.label);if(lab==null)return;p.label=lab.trim()||p.label;
-  if(_satPickTab==='p1'){var m=prompt('轉入人數：',p.moved),a=prompt('預約門診人數：',p.appt),b=prompt('回診人數：',p.back);if(m!=null)p.moved=+m||0;if(a!=null)p.appt=+a||0;if(b!=null)p.back=+b||0;}
+  if(g==='p1'){var m=prompt('轉入人數：',p.moved),a=prompt('預約門診人數：',p.appt),b=prompt('回診人數：',p.back);if(m!=null)p.moved=+m||0;if(a!=null)p.appt=+a||0;if(b!=null)p.back=+b||0;}
   else{var a2=prompt('預約第二次回診人次：',p.a2),b2=prompt('回診人次：',p.b2);if(a2!=null)p.a2=+a2||0;if(b2!=null)p.b2=+b2||0;}
-  satPSort(f.l);satSaveNow();satRender();}
-function satPick(){satFlush();_satView='pick';satRender();window.scrollTo(0,0);}
+  satPSort(f.l);satSaveNow();satRefresh(g+':'+id);}
 
 /* ══════ 匯出 ══════ */
 function satLoadZip(cb){
   if(window.JSZip)return cb();
-  var s=document.createElement('script');s.src='vendor/jszip.min.js?v=26';
+  var s=document.createElement('script');s.src='vendor/jszip.min.js?v=27';
   s.onload=cb;s.onerror=function(){alert('載入匯出元件失敗（vendor/jszip.min.js），請確認檔案已上傳並重新整理');};
   document.head.appendChild(s);}
 function satExport(){

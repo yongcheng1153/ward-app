@@ -180,7 +180,8 @@ function prOrdSort(ids,u,pid,date){
 function prOrdSave(pid,date,ids){prUpd(function(u){u.ord=u.ord||{};var d=u.ord[date]=u.ord[date]||{};if(ids&&ids.length)d[pid]=ids.slice();else delete d[pid];if(!Object.keys(d).length)delete u.ord[date];});}
 function prRt(u,pid){return ((u.pts[pid]||{}).rt)||[];}
 function prRecOf(u,pid,date){return ((u.rec[date]||{})[pid])||{};}
-function prCnt(x){return x?(x.q>0?x.q:(x.a?1:0)):0;}   // 這筆紀錄算幾次（數量優先，其次上處置＝1）
+function prCnt(x){return x?(x.q>0?x.q:(x.a?1:0)):0;}
+function prTot(x){if(!x)return 0;var v=prVOf(x);return v.c+v.n;}   // 這筆紀錄總共幾次（✓ 的次數＋數量）：連動項目看這個，所以 ✓2＋數量3 算 5 次   // 這筆紀錄算幾次（數量優先，其次上處置＝1）
 /* 「打勾＋數字」項目（item.cq，系統管理 → 表單版面勾選「勾＋數字」）：紀錄同時有 a（✓）和 q（數字），列印成 ✓2。
    其他項目維持原本：打勾（a）或數量（q）二選一。下面這些小函式讓所有寫入的地方（＋／−／✓、組合、連動規則、常規）一致處理。 */
 function prCq(id){var it=prIdx().by[id];return !!(it&&it.cq);}
@@ -215,21 +216,25 @@ function prVRec(v,id){   // {c,n} → 紀錄（空的回傳 null）
   if(v.n>0)return {q:v.n};
   return null;
 }
-function prDayVal(r,x){   /* 計價單上這一天這一項印什麼：常規（r）當底、當天紀錄（x）蓋上去——同一種成分以紀錄為準（紀錄是「這天的總數」），不同種成分並存。
-   常規「數量」＋紀錄 ✓2 ＝ ✓2＋數量；常規 ✓ ＋紀錄「數量」＝ ✓＋數量；沒上（m）＝取消 ✓，只剩改記的數量。 */
-  var b=r?(r.k==='qty'?{c:0,n:Math.max(1,+r.q||1)}:{c:Math.max(1,+r.q||1),n:0}):{c:0,n:0};
-  if(!x)return b;
-  if(x.m)return {c:0,n:x.q>0?x.q:(r&&r.k==='qty'?b.n:0)};
-  var xv=prVOf(x);
-  return {c:xv.c>0?xv.c:b.c,n:xv.n>0?xv.n:b.n};
+function prRtBase(r){return r?(r.k==='qty'?{c:0,n:Math.max(1,+r.q||1)}:{c:Math.max(1,+r.q||1),n:0}):{c:0,n:0};}   // 常規每次的值 → {c,n}
+function prDayVal(r,x){   /* 計價單上這一天這一項印什麼：這天有紀錄＝紀錄就是「這天的總數」（從名單／精靈／連動加東西時，prSeedRec 已經把常規的值先算進去，所以 ✓2＋✓2＝✓4）；
+   沒有紀錄＝照常規。沒上（m）＝取消 ✓，只剩改記的數量（沒填＝這天什麼都不印）。 */
+  if(!x)return prRtBase(r);
+  if(x.m)return {c:0,n:x.q>0?x.q:0};
+  return prVOf(x);
 }
+function prSeedRec(pid,date,id){   /* 這天這項有常規、而且還沒有紀錄：常規的值就是這天的底，換成紀錄的寫法（之後再加東西，才會變成「常規＋新增」）。沒常規回傳 null */
+  var rt=prSchedList(prU(),pid,date).filter(function(r){return r.id===id;})[0];
+  return rt?prVRec(prRtBase(rt),id):null;
+}
+function prHasRtOn(pid,date,id){return prSchedList(prU(),pid,date).some(function(r){return r.id===id;});}
 function prCellStr(v){   // {c,n} → 計價單格子裡的字串：✓／✓2／正字或數字／✓2+正字
   var ck=v.c>0?'✓'+(v.c>1?v.c:''):'',qn=v.n>0?prTally(v.n):'';
   return ck&&qn?ck+'+'+qn:(ck||qn);
 }
 function prApplyRv(id,ex,v){   // 把暫存值 v（{a?,q?,n?}）加進某天已有的紀錄 ex，算出新的紀錄（照「相遇」規則相加）；v 是空的回傳 null
   if(!(v&&(v.a||v.q>0)))return null;
-  var vv=prVOf(v),base=(ex&&!ex.m)?prVOf(ex):{c:0,n:0};
+  var vv=prVOf(v),base=prVOf(ex||null);
   if(vv.c<=0&&vv.n<=0)return null;
   return prVRec(prVAdd(base,vv),id);
 }
@@ -583,24 +588,17 @@ function prSecDays(u){
     h+='<div class="pr-day'+(o===0?' cur':'')+'" data-date="'+d+'"><div class="pr-dayh pr-acc" data-act="acc" data-k="d'+d+'"><b><span class="pr-arw">'+(PR.shut['d'+d]?'▸':'▾')+'</span>'+prE(prMDW(d))+(o===0?'　當天':'')+'</b><small>'+(sc.length?'已核對 '+done+'/'+sc.length:'無常規')+'</small></div>';
     h+='<div class="pr-daybody"'+(PR.shut['d'+d]?' style="display:none"':'')+'>';
     all.forEach(function(id){
-      var r=scM[id],it=ix.by[id],x=rec[id]||{},xv=prVOf(x);
+      var r=scM[id],it=ix.by[id],x=rec[id]||{},e=prDayVal(r||null,rec[id]);   // e＝這天這項實際的值（有紀錄＝紀錄；沒有＝常規）
       if(!r){   // 額外計價（沒有常規，只有這天的紀錄）
         h+='<div class="pr-it" data-id="'+prE(id)+'" data-act="day-edit" title="點一下開細項"><div class="pr-nm">'+prE(it.name)+'<span class="pr-cd">'+prE(it.code)+'　額外計價</span></div>'
-          +(x.m?'<span class="pr-qn bad">✗'+(x.q>0?'×'+x.q:'')+'</span>':'<button class="pr-qb" data-act="m">−</button><span class="pr-qn"'+(x.a?' style="color:#16a34a"':'')+'>'+(x.a?prMarkTxt(id,x):x.q)+'</span><button class="pr-qb" data-act="p">＋</button>')
-          +'<button class="pr-more" data-act="rec-del" aria-label="移除">✕</button></div>';
+          +prStepHtml(e,x.m?'<span class="pr-qn bad" title="這天沒上">✗</span>':'','<button class="pr-more" data-act="rec-del" aria-label="移除">✕</button>')+'</div>';
         return;
       }
       if(!it){h+='<div class="pr-it"><div class="pr-nm" style="color:#dc2626">（項目已被刪除）</div></div>';return;}
-      h+='<div class="pr-it" data-id="'+prE(r.id)+'" data-act="day-edit" title="點一下開細項"><div class="pr-nm">'+prE(it.name)+(it.stop?'<b class="pr-warn">已停用</b>':'')+'<span class="pr-cd">'+prE(it.code)+'　'+(r.k==='qty'?'每日 ×'+r.q:((it.cq||+r.q>1)?'上處置　✓＋數字':'上處置'))+'</span></div>';
-      if(r.k==='auto'){
-        if(xv.n>0&&!x.m)h+='<span class="pr-mixn" title="這天另外記了數量">＋×'+xv.n+'</span>';   // 常規是 ✓、這天紀錄另外有數量 → 兩種並存
-        if((it.cq||+r.q>1||(x.a&&x.q>1))&&!x.m){var cn=(x.a&&x.q>0)?x.q:(+r.q||1);   // ✓＋數字：預設數字來自常規，當天可以改（數字 1 只印 ✓）
-          h+='<button class="pr-qb" data-act="ck-m" data-q="'+(+r.q||1)+'">−</button><span class="pr-qn" style="color:#16a34a">✓'+(cn>1?cn:'')+'</span><button class="pr-qb" data-act="ck-p" data-q="'+(+r.q||1)+'">＋</button>';}
-        h+='<button class="pr-vb'+(x.m?' bad':'')+'" data-act="chk-no">✗ 沒上'+(x.m&&x.q>0?'　改記 ×'+x.q:'')+'</button>';}
-      else{   // 常規是「數量」：數量成分＝紀錄的數量（沒有就是常規預設）；這天紀錄另外有 ✓ → 兩種並存
-        if(xv.c>0)h+='<span class="pr-mixn" title="這天另外記了 ✓">＋✓'+(xv.c>1?xv.c:'')+'</span>';
-        if(xv.n>0)h+='<button class="pr-qb" data-act="qn-m">−</button><span class="pr-qn">'+xv.n+'</span><button class="pr-qb" data-act="qn-p">＋</button>';
-        else h+='<button class="pr-vb" data-act="chk-q" data-q="'+r.q+'">確認 ×'+r.q+'</button>';}
+      h+='<div class="pr-it" data-id="'+prE(r.id)+'" data-act="day-edit" title="點一下開細項"><div class="pr-nm">'+prE(it.name)+(it.stop?'<b class="pr-warn">已停用</b>':'')+'<span class="pr-cd">'+prE(it.code)+'　'+(r.k==='qty'?'每日 ×'+r.q:((it.cq||+r.q>1)?'上處置　✓＋數字':'上處置'))+'</span></div>'
+        +prStepHtml(e,'',(r.k==='auto')
+          ?'<button class="pr-vb'+(x.m?' bad':'')+'" data-act="chk-no">✗ 沒上'+(x.m&&x.q>0?'　改記 ×'+x.q:'')+'</button>'
+          :((!rec[id]||(e.n===0&&!x.m))?'<button class="pr-vb" data-act="chk-q" data-q="'+r.q+'">確認 ×'+r.q+'</button>':''));   // ✓、數量各自 −／＋（常規的值當底，動了就記成這天的紀錄）；常規是數量：這天還沒有紀錄（核對）或紀錄裡沒有數量（例如只記了 ✓）→ 一鍵記上常規的數量
       h+='</div>';
     });
     if(!all.length)h+='<div class="pr-dayempty" aria-label="這天沒有要核對的計價項目"></div>';   // 範圍內沒有計價項目：展開後顯示一塊空白（不然高度是 0，看起來像沒展開）
@@ -618,16 +616,15 @@ function prRow(it,u,mode){
   var dis=it.stop,pin='<button class="pr-star'+(u.pins.indexOf(it.id)>=0?' on':'')+'" data-act="pin" aria-label="釘選">★</button>';
   if(mode==='stage'||mode==='rec'){
     var isS=mode==='stage',r=(isS?PR.stage[it.id]:prRecOf(u,PR.pid,prPd())[it.id])||{};
-    var ctl=r.m?'<span class="pr-qn bad">✗'+(r.q>0?'×'+r.q:'')+'</span>'
-      :(r.a&&r.n>0?'<span class="pr-mixn" title="另外還有數量">＋×'+r.n+'</span>':'')+'<button class="pr-ck'+(r.a?' on':'')+'" data-act="auto" aria-label="已上處置">✓</button><button class="pr-qb" data-act="m">−</button><span class="pr-qn'+(prCnt(r)?'':' z')+'">'+prCnt(r)+'</span><button class="pr-qb" data-act="p">＋</button>';
+    var xb='<button class="pr-more" data-act="'+(isS?'stg-x':'rec-x')+'" aria-label="移除">✕</button>';
+    var ctl=(dis&&isS)?xb:prStepHtml(prVOf(r),r.m?'<span class="pr-qn bad" title="這天沒上">✗</span>':'',xb);   // ✓ 和數量各自有 −／＋；✕ 跟著它們一起換行
     var on=!PR.stOff[it.id];
     return '<div class="pr-it '+(isS?'pr-stgr':'pr-recr')+(dis?' stop':'')+'" data-id="'+prE(it.id)+'">'
       +(isS?'<button class="pr-cbx'+(on?' on':'')+'" data-act="stg-chk" role="checkbox" aria-checked="'+(on?'true':'false')+'" aria-label="選取"></button>':'')
       +'<span class="pr-drh" title="拖曳調整順序" aria-label="拖曳">⋮⋮</span>'
       +'<div class="pr-nm"'+(isS?'':' data-act="day-edit" style="cursor:pointer" title="點一下開細項"')+'>'+prE(it.name)+(dis?'（停用）':'')+'<span class="pr-cd">'+prE(it.code)+'</span></div>'
       +(!isS&&prRt(u,PR.pid).some(function(x){return x.id===it.id;})?'<span class="pr-rtag" title="這位病人有這項的常規">📅 常規</span>':'')   // 已記的列也標「常規」（跟左邊貨架一樣）
-      +(dis&&isS?'':ctl)
-      +'<button class="pr-more" data-act="'+(isS?'stg-x':'rec-x')+'" aria-label="移除">✕</button></div>';
+      +ctl+'</div>';
   }
   var isRt=prRt(u,PR.pid).some(function(x){return x.id===it.id;}),sg=PR.stage[it.id];
   return '<div class="pr-it pick'+(dis?' stop':'')+'" data-id="'+prE(it.id)+'"'+(dis?'':' data-act="cart-add" style="cursor:pointer"')+'>'+pin
@@ -687,9 +684,9 @@ function prAfterCart(){prPopRes();prPopCart();}   // 名單（暫存）變動：
 function prCartAdd(id,mode){   // 左邊點項目／按 ✓／按 ＋：放進準計價名單（第一次放進去時，如果是連動規則的觸發項目，會馬上追問）。點項目、✓＝放進去當「已上處置」（已經有就不重複）；＋＝數字加 1
   var it=prIdx().by[id];if(!it||it.stop)return;
   var r=PR.stage[id];
-  if(mode==='qty')prStSet(id,prValQty(id,r?prCnt(r)+1:1,false,r),!r);
+  if(mode==='qty')prStSet(id,prApplyRv(id,r,prCq(id)?{a:true,q:1}:{q:1}),!r);   // ＋＝數量加 1（已經有 ✓ 就並存：✓2＋×1）
   else if(!r)prStSet(id,prSpecVal(true,1,id),true);
-  else if(!r.a)prStSet(id,prSpecVal(true,Math.max(1,prCnt(r)),id),false);
+  else if(!prVOf(r).c)prStSet(id,prApplyRv(id,r,{a:true}),false);   // 名單裡只有數量 → 加上 ✓（數量留著）
   else{prToast('「'+it.name+'」已經在名單裡了（要改數字請在右邊調整）');return;}
   prToast('放進名單：'+it.name);
 }
@@ -744,6 +741,21 @@ function prPopFull(){
   var nb=document.getElementById('prPopBody');if(nb&&oldY)nb.scrollTop=oldY;
   var nc=document.getElementById('prCartPane');if(nc&&oldCY)nc.scrollTop=oldCY;
   prCartDrag();
+}
+function prStepHtml(v,pre,post){   // 列上的兩組控制：✓ 的次數、數量，各自有 −／＋（v＝{c,n}）。另一個成分不受影響
+  var one=function(k,sym,cnt,cls){return '<span class="pr-stp '+cls+(cnt>0?' on':'')+'"><i>'+sym+'</i><button class="pr-qb" data-act="'+k+'-m" aria-label="'+(k==='ck'?'✓ 減一':'數量減一')+'">−</button><b>'+cnt+'</b><button class="pr-qb" data-act="'+k+'-p" aria-label="'+(k==='ck'?'✓ 加一':'數量加一')+'">＋</button></span>';};
+  return '<span class="pr-ctl">'+(pre||'')+one('ck','✓',v.c,'ck')+one('qn','×',v.n,'qn')+(post||'')+'</span>';   // pre／post＝同一組的前後小東西（沒上標記、✕、確認），一起換行
+}
+function prCompStep(id,date,comp,dl,S){   /* 列上 ✓ 或 數量 的 −／＋：只動那個成分，另一個成分不動。S＝改準計價名單（PR.stage）；沒給＝改那天的紀錄
+   （這天有常規、還沒有紀錄＝常規的值當底）。兩個都歸零：名單＝移出；紀錄＝這天有常規就記「沒上」（才不會又變回常規的值），沒常規就清掉。 */
+  var cur=S?S[id]:prRecOf(prU(),PR.pid,date)[id];
+  var rt=S?null:prSchedList(prU(),PR.pid,date).filter(function(r){return r.id===id;})[0];
+  var v=S?prVOf(cur||null):prDayVal(rt||null,cur||null);
+  v[comp]=Math.max(0,Math.min(99,v[comp]+dl));
+  var nv=prVRec(v,id);
+  if(nv&&!nv.a&&((cur&&cur.m)||(rt&&rt.k==='auto')))nv.m=true;   // 常規是 ✓、✓ 被減掉了＝「沒上」（只剩數量也是）
+  if(!nv)nv=(!S&&rt)?{m:true}:null;
+  if(S)prStSet(id,nv,false);else prRecSet(PR.pid,date,id,nv);
 }
 function prRowClick(act,id,date,S){   // S：有給＝改準計價名單（PR.stage）；沒給＝直接寫進紀錄。✓、數字各管各的：✓ 只開關上處置，＋／− 只改數字
   var u=prU(),r=(S?S[id]:prRecOf(u,PR.pid,date)[id])||{};
@@ -838,18 +850,31 @@ function prLkWr(c,id,v){if(c.stage)prStRaw(id,v);else prRecSet(c.pid,c.date,id,v
 function prStRaw(id,v){if(v&&(v.q>0||v.a||v.m))PR.stage[id]=v;else delete PR.stage[id];}   // 只改名單，不處理連動
 function prStSet(id,v,allow){   // 準計價名單的寫入口（加入、改數字、開關 ✓、移出）：順便處理連動。allow＝這是使用者「點項目放進名單」，第一次放進去時才追問
   var prev=PR.stage[id]||null;prStRaw(id,v);var nxt=PR.stage[id]||null;
-  var lk=PR.stLk[id],c0=prCnt(prev),c1=prCnt(nxt);
+  var lk=PR.stLk[id],c0=prTot(prev),c1=prTot(nxt);
   if(lk){if(c1===0)prLkUndo({stage:true},id,true);else if(c1!==c0)prLkFollow({stage:true},id,c1-c0);return;}
   if(c0===0&&c1>0&&allow)(PR._stPends=PR._stPends||[]).push({stage:true,pid:PR.pid,date:prPd(),id:id,cnt:c1});
 }
 function prLkAfter(pid,date,id,prev,next){   // 每次 prRecSet 之後呼叫
-  var lk=prLkOf(prU(),date,pid,id),c0=prCnt(prev),c1=prCnt(next);
+  var lk=prLkOf(prU(),date,pid,id),c0=prTot(prev),c1=prTot(next);
   if(lk){
     if(c1===0)prLkUndo({pid:pid,date:date},id,true);
     else if(c1!==c0)prLkFollow({pid:pid,date:date},id,c1-c0);
     return;
   }
   if(c0===0&&c1>0&&PR._lkAllow){var pd={pid:pid,date:date,id:id,cnt:c1};PR._lkPend=pd;(PR._lkPends=PR._lkPends||[]).push(pd);}   // 直接改紀錄時的追問（現在只剩極少數路徑）
+}
+function prLkComp(id){return prCq(id)?'c':'n';}   // 連動加減的是哪個成分：打勾＋數字的項目＝✓ 的次數；其他＝數量
+function prLkCur(c,id,seed){   // 連動項目現在的值：準計價名單／這天的紀錄；要加東西（seed）而且這天有常規、還沒有紀錄＝常規的值當底
+  var r=prLkRd(c,id);
+  if(seed&&!c.stage&&!Object.keys(r).length){var sd=prSeedRec(c.pid,c.date,id);if(sd)return sd;}
+  return r;
+}
+function prLkBump(c,id,ap,comp){   // 連動項目的某個成分（✓／數量）加 ap（負數＝減），其他成分不動；全空＝清掉（原本是「沒上」就維持）
+  var r=prLkCur(c,id,ap>0),v=prVOf(r),k=comp||prLkComp(id);
+  v[k]=Math.max(0,v[k]+ap);
+  var nv=prVRec(v,id);
+  if(nv&&r.m&&!nv.a)nv.m=true;
+  prLkWr(c,id,nv||(r.m?{m:true}:null));
 }
 function prLkFollow(c,id,dl){
   var lk=prLkGet(c,id);if(!lk)return;
@@ -858,9 +883,7 @@ function prLkFollow(c,id,dl){
     lk.out.forEach(function(o){
       if(!o.f||o.a)return;
       var nq=Math.max(0,o.q+dl),ap=nq-o.q;o.q=nq;if(!ap)return;
-      var r=prLkRd(c,o.id);if(prCkOnly(o.id,r))return;
-      var q=Math.max(0,prBase(o.id,r)+ap);
-      prLkWr(c,o.id,q>0?prValQty(o.id,q,r.m):(r.m?{m:true}:null));
+      prLkBump(c,o.id,ap);
     });
   }finally{PR._lkBusy=false;}
   prLkSave(c,id,lk);
@@ -870,27 +893,24 @@ function prLkUndo(c,id,silent){
   PR._lkBusy=true;
   try{
     lk.out.forEach(function(o){
-      var r=prLkRd(c,o.id);
-      if(o.a){if(r.a)prLkWr(c,o.id,null);return;}
-      if(prCkOnly(o.id,r)||!(o.q>0))return;
-      var q=Math.max(0,prBase(o.id,r)-o.q);
-      prLkWr(c,o.id,q>0?prValQty(o.id,q,r.m):(r.m?{m:true}:null));
+      if(o.a){prLkBump(c,o.id,-1,'c');return;}
+      if(!(o.q>0))return;
+      prLkBump(c,o.id,-o.q);
     });
   }finally{PR._lkBusy=false;}
   prLkSave(c,id,null);
   if(silent)prToast('已一併移除連動加入的項目');
 }
-function prLkApply(pd,link,out){   // 把規則帶出的項目寫進紀錄（或準計價名單）；回傳加了哪些（文字）
+function prLkApply(pd,link,out){   // 把規則帶出的項目寫進紀錄（或準計價名單）；回傳加了哪些（文字）。照「相遇」規則：✓ 加 ✓、數量加數量、✓ 和數量並存；這天有常規就先把常規的值算進去
   var rec={l:link.id,out:[]},names=[];
   PR._lkBusy=true;
   try{
     (out||[]).forEach(function(o){
       var it=prIdx().by[o.id];if(!it||it.stop)return;
-      var r=prLkRd(pd,o.id);
-      if(o.auto){if(!r.a&&!(r.q>0)){prLkWr(pd,o.id,prValCk(o.id,1));rec.out.push({id:o.id,q:0,a:1,f:0});names.push(it.name);}return;}
-      if(!(o.qty>0)||prCkOnly(o.id,r))return;
-      var q=prBase(o.id,r)+o.qty;
-      prLkWr(pd,o.id,prValQty(o.id,q,r.m));
+      var r=prLkCur(pd,o.id,true);
+      if(o.auto){if(prVOf(r).c===0){prLkBump(pd,o.id,1,'c');rec.out.push({id:o.id,q:0,a:1,f:0});names.push(it.name);}return;}
+      if(!(o.qty>0))return;
+      prLkBump(pd,o.id,o.qty);
       rec.out.push({id:o.id,q:o.qty,a:0,f:o.f?1:0});names.push(it.name+' ×'+o.qty);
     });
   }finally{PR._lkBusy=false;}
@@ -957,8 +977,9 @@ function prRtSpec(id,r){   // 名單／紀錄的這一筆 → 常規要怎麼記
   if(r&&r.a)return {k:'auto',q:n,txt:n>1?'✓'+n:'✓'};
   return {k:'qty',q:n,txt:'×'+n};
 }
-function prApplyVal(date,id,v){   // 把一筆暫存值（{a?,q?}）記到某一天：數量累加。回傳有沒有寫入
-  var rv=prApplyRv(id,prRecOf(prU(),PR.pid,date)[id],v);
+function prApplyVal(date,id,v,noSeed){   // 把一筆暫存值（{a?,q?}）記到某一天：跟這天已有的值相加（✓2＋✓2＝✓4）；這天有常規、還沒有紀錄＝常規的值當底（noSeed＝剛建立常規的那一刻，不重複算）。回傳有沒有寫入
+  var ex=prRecOf(prU(),PR.pid,date)[id];if(!ex&&!noSeed)ex=prSeedRec(PR.pid,date,id);
+  var rv=prApplyRv(id,ex,v);
   if(!rv)return false;
   if(rv.q===undefined)delete rv.q;
   prRecSet(PR.pid,date,id,rv);return true;
@@ -988,7 +1009,7 @@ function prMSaveBatch(){   // 勾選的項目納入常規；這一天輪得到�
   });
   var n=0,moved={};
   PR._lkBusy=true;
-  try{L.forEach(function(x){if(prSched(rts[x.id],d)&&prApplyVal(d,x.id,PR.stage[x.id])){n++;moved[x.id]=1;}});}finally{PR._lkBusy=false;}
+  try{L.forEach(function(x){if(prSched(rts[x.id],d)&&prApplyVal(d,x.id,PR.stage[x.id],true)){n++;moved[x.id]=1;}});}finally{PR._lkBusy=false;}
   prStMove(moved,d);
   L.forEach(function(x){delete PR.stage[x.id];delete PR.stLk[x.id];delete PR.stOff[x.id];});
   PR.m=null;PR.rtOn=false;prRenderModal();
@@ -1043,9 +1064,9 @@ function prRenderModal(){
   h+=prMFreqHtml(m);
   if(m.edit&&once)h+='<div class="pr-hint" style="margin-top:8px">改這一筆紀錄（取代原本的，不是再加上去）。要變成常規，把頻率改成每天／每 N 天／指定星期。</div>';
   if(m.edit&&once&&m.hasRt)h+='<div class="pr-hint" style="margin-top:6px">這項另外還有常規。<button class="pr-lnk" data-act="m-torule">改常規本身 ›</button></div>';
-  else if(once){var ex0=prRecOf(prU(),PR.pid,m.on)[m.id],c0=prCnt(ex0);if(c0>0&&!(ex0&&ex0.m)){
-    var nv=prApplyRv(m.id,ex0,m.k==='qty'?{q:m.q}:{a:true,q:m.q}),same=nv&&nv.a===ex0.a&&(nv.q||0)===(ex0.q||0);
-    h+='<div class="pr-hint" style="margin-top:8px">'+(same?'這天已是 '+prE(prMarkTxt(m.id,ex0))+'，不會重複。':'這天已記 '+prE(prMarkTxt(m.id,ex0))+'，這次會再加上去。')+'</div>';}}
+  else if(once){var rec0=prRecOf(prU(),PR.pid,m.on)[m.id],ex0=rec0||prSeedRec(PR.pid,m.on,m.id);if(prTot(ex0)>0){   // 這天已有的值（紀錄，或還沒有紀錄時的常規）：這次會加上去
+    var nv=prApplyRv(m.id,ex0,m.k==='qty'?{q:m.q}:{a:true,q:m.q});
+    h+='<div class="pr-hint" style="margin-top:8px">'+(rec0?'這天已記 ':'這天的常規已有 ')+prE(prMarkTxt(m.id,ex0))+'，這次會再加上去，變成 '+prE(prMarkTxt(m.id,nv))+'。</div>';}}
   if(m.old&&!m.exists)h+='<div class="pr-hint" style="margin-top:8px">這位病人已有這項常規（'+prE(m.old)+'）。選「單日」只記這一天、不動常規；改選其他頻率儲存，會取代原本的常規。</div>';
   h+='</div><div class="pr-sf">'+(m.exists?'<button class="pr-btn" style="color:#dc2626;height:44px" data-act="m-del">移除常規</button>':'')+'<button class="pr-btn" style="height:44px" data-act="m-close">取消</button><button class="pr-btn p" style="flex:1;height:44px" data-act="m-save">儲存</button></div></div>';
   box.innerHTML=h;
@@ -1245,7 +1266,7 @@ function prAfterRow(){if(PR.pop){prPopRes();prPopCart();prBgRefresh();}else{prKe
 function prOnClick(e){
   var a=e.target.closest('[data-act]');if(!a||!PR.root||!PR.root.contains(a))return;
   var ds=a.dataset,act=ds.act,row=a.closest('[data-id]');
-  PR._lkAllow=(act==='p'||act==='auto'||act==='chk-q'||act==='chk-ok'||act==='qn-p');PR._lkPend=null;PR._lkPends=null;PR._stPends=null;   // 這幾種「使用者記一筆」的點擊才會觸發連動追問
+  PR._lkAllow=(act==='p'||act==='auto'||act==='chk-q'||act==='chk-ok'||act==='qn-p'||act==='ck-p');PR._lkPend=null;PR._lkPends=null;PR._stPends=null;   // 這幾種「使用者記一筆」的點擊才會觸發連動追問
   switch(act){
     case 'close':prClose();break;
     case 'acc':PR.shut[ds.k]=!PR.shut[ds.k];prKeep();prRender();break;
@@ -1336,13 +1357,12 @@ function prOnClick(e){
     case 'nq-ok':{var v=document.getElementById('prNqV'),qq=v?Math.round(+v.value):PR.nq.q;if(!(qq>0)){prToast('請填入數量');break;}prRecSet(PR.pid,PR.nq.date,PR.nq.id,{m:true,q:qq});PR.nq=null;prNqShow();prKeep();prRender();break;}
     case 'nq-clear':prRecSet(PR.pid,PR.nq.date,PR.nq.id,null);PR.nq=null;prNqShow();prKeep();prRender();break;
     case 'nq-x':PR.nq=null;prNqShow();break;
-    case 'ck-p':case 'ck-m':{var d3=prDateOf(a),id3=row.dataset.id,r3=prRecOf(prU(),PR.pid,d3)[id3]||{},c3=(r3.a&&r3.q>0)?r3.q:(+ds.q||1);
-      var nv3={a:true,q:Math.max(1,Math.min(99,c3+(act==='ck-p'?1:-1)))},n3=prVOf(r3).n;if(n3>0&&!r3.m)nv3.n=n3;   // ✓ 次數改了，另一個成分（數量）留著
-      prRecSet(PR.pid,d3,id3,nv3);prKeep();prRender();break;}
+    case 'ck-p':case 'ck-m':case 'qn-p':case 'qn-m':{   // 列上 ✓／數量 各自的 −／＋（準計價名單、今天已記、核對清單共用）
+      if(!row)break;var inS2=!!a.closest('.pr-stg');
+      prCompStep(row.dataset.id,prDateOf(a),act.charAt(0)==='c'?'c':'n',act.slice(-1)==='p'?1:-1,inS2?PR.stage:null);
+      if(inS2){if(PR.pop)prAfterCart();else{prKeep();prRender();}}else prAfterRow();
+      break;}
     case 'chk-q':{var dq=prDateOf(a),idq=row.dataset.id;prRecSet(PR.pid,dq,idq,prApplyRv(idq,prRecOf(prU(),PR.pid,dq)[idq],{q:+ds.q||1}));prKeep();prRender();break;}   // 確認 ×N：跟這天已有的 ✓ 並存（✓2＋數量）
-    case 'qn-p':case 'qn-m':{var dn=prDateOf(a),idn=row.dataset.id,rn=prRecOf(prU(),PR.pid,dn)[idn]||{},vn=prVOf(rn),nn=vn.n+(act==='qn-p'?1:-1),rec2;
-      if(rn.m)rec2=nn>0?{m:true,q:nn}:null;else{vn.n=Math.max(0,Math.min(99,nn));rec2=prVRec(vn,idn);}   // 只改數量成分，✓ 成分留著
-      prRecSet(PR.pid,dn,idn,rec2);prKeep();prRender();break;}
     case 'm-close':PR.m=null;prRenderModal();break;
     case 'm-k':prMRead();PR.m.k=ds.v;prRenderModal();break;
     case 'm-f':prMRead();PR.m.freq=ds.v;prRenderModal();break;
