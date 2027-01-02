@@ -294,6 +294,7 @@ function saveCellPopup(){
   const p=patients.find(function(x){return x.id===popupPatientId;});if(!p)return;
   const val=popupSelectedChip!==null?popupSelectedChip:((document.getElementById('popupInput')||{}).value||'');
   var _oldNurse=(popupField==='nurse'?p.nurse||'':'');
+  var _prevDis=(popupField==='discharge')?{d:p.discharge||'',e:p.dischargeExt||'',b:p.dischargeExtBed||''}:null;   // 出院日期改之前的值（約束截止時間視窗的「填錯了」要用）
   p[popupField]=(val+'').trim();
   if(popupField==='discharge'){
     const ext=document.getElementById('popupExternal');
@@ -428,6 +429,7 @@ function saveCellPopup(){
     }
   }
   savePatients();closeCellPopup();renderA();
+  if(_prevDis)restEndCheck(p,_prevDis);   // 填完出院日期按確認 → 有約束還沒填截止時間就強制跳窗
 }
 function closeCellPopup(){
   document.getElementById('cellPopup').style.display='none';
@@ -435,6 +437,83 @@ function closeCellPopup(){
   popupPatientId=null;popupField=null;popupSelectedChip=null;
   var saveBtn=document.querySelector('#cellPopup .btn-primary');
   if(saveBtn)saveBtn.onclick=saveCellPopup; // 還原預設儲存行為，避免自訂彈窗（床號編輯/主治醫師/來自等）取消後殘留影響下一次開啟
+}
+
+/* ── 出院後「約束截止時間」強制填入（填完出院日期按確認後跳出；背景反灰凍結，不填不能關） ── */
+var _restEndPid=null,_restEndPrev=null,_restEndIdx=[];
+function restEndNeeded(p){   // 哪幾筆約束還沒有截止時間（空白的預設約束方塊不算，要有開始時間／方式／原因其中之一才算真的約束）
+  if(!p||!p.rest||!p.discharge)return [];   // 外轉／今辦明出／死亡／一般出院都強制
+  var blocks=(p.details&&p.details.rest&&p.details.rest.restBlocks)||[],out=[];
+  blocks.forEach(function(b,i){
+    if(b.endTime&&String(b.endTime).trim())return;
+    if(b.startTime||(b.methods&&b.methods.length)||b.reason)out.push(i);
+  });
+  return out;
+}
+function restEndCheck(p,prev){
+  var idx=restEndNeeded(p);if(!idx.length)return;
+  restEndOpen(p,idx,prev);
+}
+function restEndOpen(p,idx,prev){
+  _restEndPid=String(p.id).trim();_restEndPrev=prev||null;_restEndIdx=idx;
+  var old=document.getElementById('restEndOverlay');if(old)old.remove();
+  var dIso=(typeof normalizeDate==='function'?normalizeDate(p.discharge):p.discharge)||'';
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(dIso))dIso='';
+  var blocks=p.details.rest.restBlocks;
+  var rows=idx.map(function(i){
+    var b=blocks[i];
+    var st=b.startTime?String(b.startTime).replace('T',' ').slice(0,16):'（未填開始時間）';
+    return '<div style="margin-top:14px;">'
+      +(idx.length>1?'<div style="font-size:12px;font-weight:700;color:#92400e;margin-bottom:6px;">約束 '+(i+1)+'　開始：'+esc(st)+'</div>':'<div style="font-size:12px;color:#92400e;margin-bottom:6px;">開始：'+esc(st)+'</div>')
+      +buildHourPicker('restEnd_'+i,'',true,'#d97706')
+      +'</div>';
+  }).join('');
+  var ov=document.createElement('div');ov.id='restEndOverlay';
+  ov.style.cssText='position:fixed;inset:0;z-index:9997;background:rgba(15,23,42,.62);-webkit-backdrop-filter:grayscale(1) blur(2px);backdrop-filter:grayscale(1) blur(2px);display:flex;align-items:center;justify-content:center;';
+  ov.innerHTML='<div role="dialog" aria-modal="true" style="background:#fff;border-radius:14px;padding:26px 28px 22px;width:460px;max-width:92vw;box-shadow:0 12px 40px rgba(0,0,0,.35);border-top:6px solid #f59e0b;">'
+    +'<div style="font-size:13px;font-weight:800;color:#d97706;margin-bottom:10px;">⚠️ 請先填入約束截止時間</div>'
+    +'<div style="font-size:17px;font-weight:700;line-height:1.7;color:#0f172a;">'+esc(p.bed||'')+'　'+esc(p.pid||'')+'　'+esc(p.name||'')+'<br>約束截止時間為</div>'
+    +rows
+    +'<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:22px;">'
+    +(_restEndPrev?'<button type="button" onclick="restEndUndo()" style="border:none;background:none;color:#64748b;font-size:12px;text-decoration:underline;cursor:pointer;padding:4px 0;">出院日期填錯了，復原</button>':'<span></span>')
+    +'<button type="button" onclick="restEndSave()" style="padding:10px 28px;border:none;border-radius:8px;background:#1d4ed8;color:#fff;font-size:15px;font-weight:700;cursor:pointer;">確認</button>'
+    +'</div></div>';
+  document.body.appendChild(ov);
+  // 出院日期當預設日期，時間一定要自己選（避免不小心用預設值）
+  idx.forEach(function(i){var de=document.getElementById('restEnd_'+i+'_date');if(de)de.value=dIso;});
+  document.addEventListener('keydown',_restEndKey,true);
+  setTimeout(function(){var f=document.getElementById('restEnd_'+idx[0]+'_hour');if(f)f.focus();},50);
+}
+function _restEndKey(ev){   // 凍結：Esc 不能關，Enter＝確認
+  if(!document.getElementById('restEndOverlay'))return;
+  if(ev.key==='Escape'){ev.preventDefault();ev.stopPropagation();}
+  else if(ev.key==='Enter'&&ev.target&&ev.target.tagName!=='BUTTON'){ev.preventDefault();restEndSave();}
+}
+function restEndClose(){
+  var ov=document.getElementById('restEndOverlay');if(ov)ov.remove();
+  document.removeEventListener('keydown',_restEndKey,true);
+  _restEndPid=null;_restEndPrev=null;_restEndIdx=[];
+}
+function restEndSave(){
+  var p=patients.find(function(x){return String(x.id).trim()===_restEndPid;});
+  if(!p){restEndClose();return;}
+  var blocks=p.details.rest.restBlocks,vals={};
+  for(var k=0;k<_restEndIdx.length;k++){
+    var i=_restEndIdx[k];
+    var d=(document.getElementById('restEnd_'+i+'_date')||{}).value,h=(document.getElementById('restEnd_'+i+'_hour')||{}).value;
+    if(!d||!h){showAlert('⚠️ 請把約束截止時間的「日期」和「時」都填好');return;}
+    var v=d+'T'+h+':00:00',st=blocks[i].startTime;
+    if(st&&v<String(st).replace(' ','T').slice(0,13)+':00:00'){showAlert('⚠️ 約束截止時間不能早於開始時間（'+String(st).replace('T',' ').slice(0,16)+'）');return;}
+    vals[i]=v;
+  }
+  Object.keys(vals).forEach(function(i){blocks[i].endTime=vals[i];});
+  savePatients();restEndClose();renderA();
+}
+function restEndUndo(){   // 出院日期填錯了 → 還原成填之前的出院日期，視窗關閉（約束截止時間不動）
+  var p=patients.find(function(x){return String(x.id).trim()===_restEndPid;});
+  var prev=_restEndPrev;
+  if(p&&prev){p.discharge=prev.d;p.dischargeExt=prev.e;p.dischargeExtBed=prev.b;savePatients();}
+  restEndClose();renderA();
 }
 
 /* ── TRANSFER ── */

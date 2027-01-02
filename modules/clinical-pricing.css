@@ -436,3 +436,32 @@ span.pr-cal{border:none;background:none;margin:0}
 .pr-recd .pr-gh2{flex-wrap:nowrap;white-space:nowrap}
 .pr-recd .pr-gh2 small{overflow:hidden;text-overflow:ellipsis}
 .pr-lnk{border:0;background:none;color:#0e7490;font-weight:800;font-size:inherit;cursor:pointer;padding:0 2px;text-decoration:underline}
+
+/* v26：病人頁的日期列＋上一位／下一位（病歷號）釘在上方（床號姓名在頁首本來就不捲） */
+.pr-stick{position:sticky;top:-10px;z-index:4;margin:-10px -12px 8px;padding:10px 12px 2px;background:#eef2f7;box-shadow:0 3px 6px -4px rgba(15,23,42,.35)}
+.pr-stick .pr-datebar{margin-bottom:6px}
+.pr-stick .pr-pnav{margin:0 0 4px}
+.pr-body{scroll-padding-top:105px}   /* 程式／鍵盤捲到某一列時，不要被上面釘住的日期列蓋住 */
+
+/* v26：病人頁左 3 右 7 —— 左＝原本的清單，右＝計價單預覽（唯讀） */
+.pr-main{flex:1;display:flex;min-height:0;min-width:0}
+.pr-main .pr-body{flex:1 1 auto;min-width:0}
+.pr-pv{display:none}
+@media (min-width:1000px){
+  .pr-root.split .pr-body{flex:0 0 30%;max-width:30%;border-right:1px solid #cbd5e1}
+  .pr-root.split .pr-pv{display:flex;flex-direction:column;flex:1 1 70%;min-width:0;background:#cbd5e1}
+  .pr-root.split .pr-fab{right:calc(70% + 18px)}
+}
+.pr-pvbar{flex:0 0 auto;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:8px 14px;background:#fff;border-bottom:1px solid #e2e8f0}
+.pr-pvt{display:flex;flex-direction:column;line-height:1.3;margin-right:auto}.pr-pvt b{font-size:15px;color:#0f172a}.pr-pvt small{font-size:11.5px;color:#64748b}
+.pr-pvseg{margin:0;width:auto}.pr-pvseg button{padding:0 14px;height:36px;font-size:13px}
+.pr-pvtool{display:flex;align-items:center;gap:8px}.pr-pvsel{height:36px!important;font-size:13px!important;width:auto!important;min-width:150px}.pr-pvtool .pr-btn{height:36px;padding:0 12px;font-size:13px}
+.pr-pvwrap{flex:1;min-height:0;overflow:auto;padding:10px 14px}
+.pr-pvbox{position:relative;margin:0 auto;box-shadow:0 2px 12px rgba(15,23,42,.35);background:#fff;overflow:hidden}
+.pr-pvsc{position:absolute;left:0;top:0;width:210mm;height:297mm;transform-origin:0 0;pointer-events:none;user-select:none}
+.pr-pvsc .prs{margin:0;page-break-after:auto;break-after:auto}
+.pr-pvsc .prs-ghost{opacity:.6}
+.pr-pvseg button{white-space:nowrap;flex:none}
+
+/* v26：✓＋數量並存的小標籤（這天紀錄另外有數量／✓） */
+.pr-mixn{flex:none;font-size:11.5px;font-weight:800;color:#92400e;background:#fef3c7;border:1px solid #fcd34d;border-radius:10px;padding:1px 7px;white-space:nowrap;margin-right:4px}

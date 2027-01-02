@@ -60,7 +60,8 @@ function prPrintCss(P){
    +'.prs col.q{width:'+P.qtyW+'mm}.prs col.c{width:'+P.codeW+'mm}'
    +'.prs th{font-size:'+P.thSz+'pt;text-align:center;letter-spacing:.3mm}'
    +'.prs td.q{text-align:center;font-size:'+(P.qtySz*(P.markPct||100)/100)+'pt;font-weight:700;padding:0}'
-   +'.prs td.q .ckn b{font-size:.78em;font-weight:700;margin-left:-.06em}.prs td.q .ckn b.n2{font-size:.6em;margin-left:-.08em}'   // ✓＋數字：數字縮小接在 ✓ 後面，兩位數再縮小，才放得進一格
+   +'.prs td.q .ckn b{font-size:.78em;font-weight:700;margin-left:-.06em}.prs td.q .ckn b.n2{font-size:.6em;margin-left:-.08em}'
+   +'.prs td.q .ckn.mix i{font-style:normal;font-size:.72em;font-weight:700;margin-left:.04em}'   // ✓＋數量並存：後面接縮小的正字／數字，太寬時由 prSheetFit 橫向壓縮   // ✓＋數字：數字縮小接在 ✓ 後面，兩位數再縮小，才放得進一格
    +'.prs td.c{font-size:'+P.codeSz+'pt;text-align:left!important}'
    +'.prs td.n{font-size:'+P.nameSz+'pt;text-align:left!important}.prs td.n .fit,.prs td.c .fit{text-align:left;margin-left:0}'
    +'.prs td.stp{text-align:center;font-size:'+(P.nameSz)+'pt}'
@@ -91,8 +92,11 @@ function prColRows(c){
   return r;
 }
 function prRowCount(rows){return rows.reduce(function(n,x){return n+(x.t==='lead'?x.n:1);},0);}
-function prCellHtml(v){   // 格子內容：「✓2」（打勾＋數字）→ ✓ 加一個縮小的數字；其他照原樣
-  v=String(v==null?'':v);var m=/^✓(\d+)$/.exec(v);
+function prCellHtml(v){   // 格子內容：「✓2」（打勾＋數字）→ ✓ 加一個縮小的數字；「✓2+丅」（✓＋數量並存）→ ✓2 後面再接縮小的正字／數字；其他照原樣
+  v=String(v==null?'':v);
+  var mx=/^✓(\d*)\+(.+)$/.exec(v);
+  if(mx)return '<span class="ckn mix fit">✓'+(mx[1]?'<b'+(mx[1].length>1?' class="n2"':'')+'>'+mx[1]+'</b>':'')+'<i>'+prE2(mx[2])+'</i></span>';
+  var m=/^✓(\d+)$/.exec(v);
   return m?'<span class="ckn">✓<b'+(m[1].length>1?' class="n2"':'')+'>'+m[1]+'</b></span>':prE2(v);
 }
 function prE2(s){return String(s==null?'':s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
@@ -141,7 +145,7 @@ function prSheetFit(root,P){
   [].forEach.call(root.querySelectorAll('.fit'),function(sp){
     sp.style.transform='';sp.style.marginLeft='';sp.style.transformOrigin='left center';
     var td=sp.parentNode;if(!td||!td.clientWidth)return;
-    var cs=getComputedStyle(td),avail=td.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight),nat=sp.offsetWidth,ctr=(td.tagName==='TH');
+    var cs=getComputedStyle(td),avail=td.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight),nat=sp.offsetWidth,ctr=(td.tagName==='TH'||td.classList.contains('q'));
     if(avail<=0||!nat)return;
     var k=nat>avail?avail/nat:1;if(k<1)sp.style.transform='scaleX('+k+')';
     if(ctr)sp.style.marginLeft=Math.max(0,(avail-nat*k)/2)+'px';
